@@ -67,6 +67,7 @@ export class Session {
     if ('fill' in step) return this.fill(step.fill, step.value, step.throughout);
     if ('press' in step) return this.press(step.press, step.in, step.throughout);
     if ('select' in step) return this.select(step.select, step.value, step.throughout);
+    if ('navigate' in step) return this.navigate(step.navigate, step.throughout);
     return this.click(step.click, step.throughout);
   }
 
@@ -125,6 +126,25 @@ export class Session {
         await this.page.keyboard.press(key);
       } catch (e) {
         return { status: 'fail', text: `Could not press ${key}: ${(e as Error).message.split('\n')[0]}` };
+      }
+      await this.afterAction();
+      return null;
+    });
+  }
+
+  async navigate(to: 'back' | 'forward' | 'reload', throughout?: Conditions): Promise<Outcome> {
+    const label = actionLabel({ navigate: to }, this.targets);
+    return this.withThroughout(label, throughout, async () => {
+      const before = this.page.url();
+      try {
+        if (to === 'reload') await this.page.reload({ waitUntil: 'load' });
+        else {
+          const res = to === 'back' ? await this.page.goBack({ waitUntil: 'load' }) : await this.page.goForward({ waitUntil: 'load' });
+          // A null response can still mean a same-document (SPA) history move; only fail if nothing changed.
+          if (!res && this.page.url() === before) return { status: 'fail', text: `There was nothing to go ${to} to` };
+        }
+      } catch (e) {
+        return { status: 'fail', text: `Could not go ${to}: ${(e as Error).message.split('\n')[0]}` };
       }
       await this.afterAction();
       return null;

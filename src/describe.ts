@@ -34,6 +34,7 @@ export function actionLabel(step: Step, targets: Record<string, Target>): string
   if ('fill' in step) return `Type ${textLabel(step.value)} into ${targetLabel(targets, step.fill)}`;
   if ('press' in step) return `Press ${step.press}${step.in ? ` in ${targetLabel(targets, step.in)}` : ''}`;
   if ('select' in step) return `Choose ${JSON.stringify(step.value)} in ${targetLabel(targets, step.select)}`;
+  if ('navigate' in step) return step.navigate === 'reload' ? 'Reload the page' : `Go ${step.navigate}`;
   return 'Checkpoint';
 }
 

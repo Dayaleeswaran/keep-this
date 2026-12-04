@@ -58,7 +58,9 @@ export type ActionStep =
   /** Press a key, in a target element or wherever focus is. */
   | { press: string; in?: string; throughout?: Conditions; note?: string }
   /** Choose an option of a <select> by its value. */
-  | { select: string; value: string; throughout?: Conditions; note?: string };
+  | { select: string; value: string; throughout?: Conditions; note?: string }
+  /** Use the browser's history: the Back or Forward button, or reload. */
+  | { navigate: 'back' | 'forward' | 'reload'; throughout?: Conditions; note?: string };
 
 export type CheckpointStep = { checkpoint: Conditions; timeout?: number; note?: string };
 
