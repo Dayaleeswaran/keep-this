@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The shop — Lantern House (keep-this demo)</title>
+<!--KEEP_THIS_DEMO_STATE-->
+<link rel="stylesheet" href="shop.css">
+<script src="shop.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="crumbs">Lantern House · keep-this demo 2</div>
+  <h1>The shop</h1>
+  <p class="lede">Search for something, open it, then press your browser's Back button. Your search should still be there.</p>
+
+  <label class="search" for="q">Search the shop</label>
+  <input id="q" type="search" placeholder="Try “lamp”" autocomplete="off">
+  <p class="count" data-testid="result-count" aria-live="polite"></p>
+  <ul class="items" id="items"></ul>
+  <p class="empty" id="empty" hidden>Nothing matches that. Try “lamp”.</p>
+</div>
+
+<script>
+(() => {
+  const q = document.getElementById('q');
+  const list = document.getElementById('items');
+  const count = document.querySelector('[data-testid=result-count]');
+  const empty = document.getElementById('empty');
+
+  list.innerHTML = SHOP_ITEMS.map((it) => `
+    <li data-name="${it.name.toLowerCase()}">
+      <a href="item.html?id=${it.id}">${it.name}</a>
+      <span class="price">£${it.price}</span>
+    </li>`).join('');
+
+  function apply(term) {
+    const t = term.trim().toLowerCase();
+    let shown = 0;
+    for (const li of list.children) {
+      const match = !t || li.dataset.name.includes(t);
+      li.hidden = !match;
+      if (match) shown++;
+    }
+    count.textContent = `${shown} item${shown === 1 ? '' : 's'}`;
+    empty.hidden = shown > 0;
+  }
+
+  function restore() {
+    if (shopBroken) {
+      // THE BUG (when "Break the search" is on): the redesigned page starts from a
+      // blank search every time it is shown, so pressing Back loses what you typed.
+      q.value = '';
+      apply('');
+      return;
+    }
+    // Working version: the search lives in the URL (?q=lamp), so Back brings it back.
+    const term = new URLSearchParams(location.search).get('q') || '';
+    q.value = term;
+    apply(term);
+  }
+
+  q.addEventListener('input', () => {
+    apply(q.value);
+    if (shopBroken) return;
+    const url = new URL(location.href);
+    if (q.value.trim()) url.searchParams.set('q', q.value.trim());
+    else url.searchParams.delete('q');
+    history.replaceState(null, '', url);
+  });
+
+  // pageshow also covers the back/forward cache, where the old page is revived without reloading.
+  addEventListener('pageshow', restore);
+  restore();
+  mountShopControls();
+})();
+</script>
+</body>
+</html>

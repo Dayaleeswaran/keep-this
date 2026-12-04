@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item — Lantern House (keep-this demo)</title>
+<!--KEEP_THIS_DEMO_STATE-->
+<link rel="stylesheet" href="shop.css">
+<script src="shop.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="crumbs"><a href="./">All items</a> · use your browser's Back button to return to your search</div>
+  <h1 id="name"></h1>
+  <p class="item-price" id="price"></p>
+  <p class="item-body" id="blurb"></p>
+  <button class="buy" type="button">Add to basket</button>
+</div>
+<script>
+(() => {
+  const id = new URLSearchParams(location.search).get('id');
+  const it = SHOP_ITEMS.find((x) => x.id === id);
+  if (!it) {
+    document.getElementById('name').textContent = 'Not found';
+    return;
+  }
+  document.title = `${it.name} — Lantern House (keep-this demo)`;
+  document.getElementById('name').textContent = it.name;
+  document.getElementById('price').textContent = `£${it.price}`;
+  document.getElementById('blurb').textContent = it.blurb;
+  mountShopControls();
+})();
+</script>
+</body>
+</html>
