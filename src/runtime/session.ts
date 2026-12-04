@@ -142,6 +142,9 @@ export class Session {
           const res = to === 'back' ? await this.page.goBack({ waitUntil: 'load' }) : await this.page.goForward({ waitUntil: 'load' });
           // A null response can still mean a same-document (SPA) history move; only fail if nothing changed.
           if (!res && this.page.url() === before) return { status: 'fail', text: `There was nothing to go ${to} to` };
+          // Every browser tab starts on about:blank; landing there means we went back past where the rule started.
+          if (this.page.url() === 'about:blank')
+            return { status: 'fail', text: `There was nothing to go ${to} to (it left the site the rule started on)` };
         }
       } catch (e) {
         return { status: 'fail', text: `Could not go ${to}: ${(e as Error).message.split('\n')[0]}` };
