@@ -1,0 +1,61 @@
+{
+  "name": "keep-this",
+  "version": "0.1.0",
+  "description": "Capture the UI behaviors you approve and turn them into version-controlled browser tests that developers and AI coding agents can run.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dayaleeswaran/keep-this.git"
+  },
+  "homepage": "https://github.com/Dayaleeswaran/keep-this#readme",
+  "bugs": {
+    "url": "https://github.com/Dayaleeswaran/keep-this/issues"
+  },
+  "type": "module",
+  "bin": {
+    "keep-this": "dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./playwright": "./dist/playwright.js"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "demo"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "demo": "node dist/cli.js demo",
+    "check": "node dist/cli.js check",
+    "test": "npm run build && node scripts/self-test.mjs"
+  },
+  "keywords": [
+    "playwright",
+    "testing",
+    "recorder",
+    "regression",
+    "ai-agents",
+    "ui"
+  ],
+  "dependencies": {
+    "playwright": "^1.65.2",
+    "yaml": "^2.9.1"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.45"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

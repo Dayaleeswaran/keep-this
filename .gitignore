@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.keep-this/
+test-results/
+playwright-report/
