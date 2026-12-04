@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form fixture — keep-this</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 520px; margin: 40px auto; padding: 0 16px; color: #1f2937; background: #fff; }
+  label { display: block; font-weight: 600; margin: 18px 0 4px; }
+  input, select, button { font: inherit; padding: 6px 8px; }
+  .note { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #ecfdf5; border: 1px solid #a7f3d0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Form fixture</h1>
+<p>Used by the keep-this self-test to exercise typing, keys and dropdowns. <code>?broken=1</code> breaks the greeting.</p>
+
+<form id="greet">
+  <label for="name">Name</label>
+  <input id="name" placeholder="Your name" autocomplete="off">
+</form>
+<div class="note" data-testid="greeting" hidden></div>
+
+<label for="theme">Theme</label>
+<select id="theme">
+  <option value="light">Light</option>
+  <option value="dark">Dark</option>
+</select>
+<div class="note" data-testid="dark-badge" hidden>Dark mode on</div>
+
+<label for="pw">Password</label>
+<input id="pw" type="password" autocomplete="off">
+<button type="button" id="unlock">Unlock</button>
+<div class="note" data-testid="unlocked" hidden>Unlocked</div>
+
+<script>
+  const broken = new URLSearchParams(location.search).get('broken') === '1';
+  const greeting = document.querySelector('[data-testid=greeting]');
+  document.getElementById('greet').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (broken) return; // the bug: pressing Enter no longer greets you
+    greeting.textContent = `Hello, ${document.getElementById('name').value}!`;
+    greeting.hidden = false;
+  });
+  document.getElementById('theme').addEventListener('change', (e) => {
+    document.querySelector('[data-testid=dark-badge]').hidden = e.target.value !== 'dark';
+  });
+  document.getElementById('unlock').addEventListener('click', () => {
+    document.querySelector('[data-testid=unlocked]').hidden = document.getElementById('pw').value !== 'hunter2';
+  });
+</script>
+</body>
+</html>
