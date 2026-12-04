@@ -18,7 +18,7 @@ Usage
   keep-this demo                  Serve the demo site (with its "Break the intro" switch)
 
 Options
-  --base-url <url>    Site to test (default: "baseURL" in ${CONFIG_FILE})
+  --base-url <url>    Site to test (default: $KEEP_THIS_BASE_URL, then "baseURL" in ${CONFIG_FILE})
   --headed            Show the browser while checking
   --reporter github   Emit GitHub Actions annotations and a job summary
   --trace             Save a trace even for passing rules
@@ -84,7 +84,7 @@ async function main(): Promise<number> {
 
     case 'check': {
       const cfg = loadConfig();
-      const baseURL = str('base-url') ?? cfg.baseURL;
+      const baseURL = str('base-url') ?? process.env.KEEP_THIS_BASE_URL ?? cfg.baseURL;
       let rules = (await loadRules()).map((r) => r.rule);
       if (!rules.length) {
         console.log(`No rules in ${RULES_DIR}/ yet. Record one with:  npx keep-this record <url>`);

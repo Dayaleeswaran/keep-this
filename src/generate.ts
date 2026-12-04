@@ -62,7 +62,9 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
-  use: {${baseURL ? `\n    baseURL: ${js(baseURL)},` : ''}
+  use: {
+    // KEEP_THIS_BASE_URL overrides the address, e.g. to check a staging deploy.
+    baseURL: process.env.KEEP_THIS_BASE_URL${baseURL ? ` ?? ${js(baseURL)}` : ''},
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],

@@ -524,7 +524,9 @@
     if (!state.recording) return;
     flushTyping();
     flushScroll();
-    send('loaded', { url: location.href, navType }).then(refresh);
+    // The Navigation API knows our real position in the tab's history, which settles Back vs Forward.
+    const index = window.navigation && navigation.currentEntry ? navigation.currentEntry.index : null;
+    send('loaded', { url: location.href, navType, index }).then(refresh);
   };
   for (const m of ['pushState', 'replaceState']) {
     const orig = history[m];
