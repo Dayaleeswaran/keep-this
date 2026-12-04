@@ -1,0 +1,35 @@
+:root { --ink: #1d1a16; --paper: #f6f1e7; --accent: #c2410c; --muted: #6b6256; --line: #e2d8c6; --card: #fffdf8; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 17px/1.6 Georgia, 'Times New Roman', serif; color: var(--ink); background: var(--paper); }
+a { color: inherit; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 32px 16px 140px; }
+.crumbs { font: 14px/1.4 system-ui, sans-serif; color: var(--muted); margin-bottom: 24px; }
+h1 { font-weight: normal; font-size: clamp(32px, 6vw, 52px); margin: 0 0 8px; }
+.lede { color: var(--muted); margin: 0 0 28px; }
+
+label.search { display: block; font: 600 14px/1.4 system-ui, sans-serif; margin-bottom: 6px; }
+input#q { width: 100%; font: inherit; padding: 10px 14px; border: 1px solid #cfc3ad; border-radius: 10px; background: var(--card); }
+input#q:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.count { font: 14px/1.4 system-ui, sans-serif; color: var(--muted); margin: 14px 0 10px; }
+
+ul.items { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+ul.items li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+ul.items li[hidden] { display: none; }
+ul.items a { text-decoration: none; font-size: 19px; }
+ul.items a:hover { color: var(--accent); text-decoration: underline; }
+ul.items .price { display: block; font: 14px/1.4 system-ui, sans-serif; color: var(--muted); margin-top: 4px; }
+.empty { color: var(--muted); font-style: italic; }
+
+.item-price { font: 600 20px/1.4 system-ui, sans-serif; color: var(--accent); }
+.item-body { max-width: 34em; }
+button.buy { font: 600 15px/1 system-ui, sans-serif; padding: 12px 18px; border-radius: 10px; border: 0; background: var(--ink); color: var(--paper); cursor: pointer; }
+
+#demo-controls {
+  position: fixed; left: 16px; bottom: 16px; z-index: 20; background: #fff; color: #222;
+  font: 13px/1.4 system-ui, sans-serif; padding: 10px 12px; border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0,0,0,.18); max-width: min(360px, calc(100vw - 32px));
+}
+#demo-controls label { display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 600; }
+#demo-controls small { display: block; color: #666; margin-top: 4px; }
+#demo-controls.broken { outline: 2px solid #dc2626; }

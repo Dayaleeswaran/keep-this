@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { CONFIG_FILE, ensureServer, loadConfig, saveConfig } from './config.js';
 import { describeRule } from './describe.js';
-import { startDemoServer } from './demo-server.js';
+import { DEMOS, startDemoServer, type DemoName } from './demo-server.js';
 import { writePlaywrightConfig, writeSpec } from './generate.js';
 import { formatResult, formatSummary, reportGithub } from './report.js';
 import { loadRules, RULES_DIR } from './rules.js';
@@ -23,7 +23,7 @@ Options
   --reporter github   Emit GitHub Actions annotations and a job summary
   --trace             Save a trace even for passing rules
   --port <n>          Port for \`demo\` (default 4173)
-  --broken            Start \`demo\` with the intro already broken
+  --broken[=demos]    Start \`demo\` already broken (intro by default, or e.g. --broken=search)
 
 Exit codes: 0 all passed, 1 a behavior broke, 2 something could not be verified.
 `;
@@ -51,9 +51,17 @@ async function main(): Promise<number> {
   switch (cmd) {
     case 'demo': {
       const port = Number(str('port') ?? 4173);
-      await startDemoServer(port, { broken: !!flags.broken });
-      console.log(`Demo running at http://localhost:${port}  (Ctrl+C to stop)`);
-      console.log(`Toggle "Break the intro" in the page, then run: npx keep-this check`);
+      const which = flags.broken === true ? ['intro'] : (str('broken') ?? '').split(',').filter(Boolean);
+      const bad = which.filter((d) => !(DEMOS as readonly string[]).includes(d));
+      if (bad.length) {
+        console.error(`Unknown demo "${bad.join(', ')}". Demos: ${DEMOS.join(', ')}`);
+        return 2;
+      }
+      await startDemoServer(port, { broken: which as DemoName[] });
+      console.log(`Demos running (Ctrl+C to stop):`);
+      console.log(`  http://localhost:${port}/        the entrance that plays once`);
+      console.log(`  http://localhost:${port}/shop/   the search that survives Back`);
+      console.log(`Flip a "Break" switch in the page, then run the checks again.`);
       return new Promise<number>(() => {});
     }
 

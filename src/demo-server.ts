@@ -12,12 +12,16 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png',
 };
 
+export const DEMOS = ['intro', 'search'] as const;
+export type DemoName = (typeof DEMOS)[number];
+
 /**
- * Serves the demo site. Holds the "Break the intro" switch on the server so that
+ * Serves the demo sites. Holds each demo's "break it" switch on the server so that
  * flipping it in your browser also affects `keep-this check` runs.
  */
-export function startDemoServer(port: number, opts: { broken?: boolean } = {}): Promise<Server> {
-  let broken = !!opts.broken;
+export function startDemoServer(port: number, opts: { broken?: DemoName[] } = {}): Promise<Server> {
+  const broken: Record<DemoName, boolean> = { intro: false, search: false };
+  for (const d of opts.broken ?? []) broken[d] = true;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname === '/__demo/state') {
@@ -25,14 +29,19 @@ export function startDemoServer(port: number, opts: { broken?: boolean } = {}): 
         let body = '';
         for await (const chunk of req) body += chunk;
         try {
-          broken = !!JSON.parse(body).broken;
+          const msg = JSON.parse(body) as { demo?: string; broken?: unknown };
+          const demo = (msg.demo ?? 'intro') as DemoName;
+          if (DEMOS.includes(demo)) {
+            broken[demo] = !!msg.broken;
+            console.log(`[demo] ${demo} is now ${broken[demo] ? 'BROKEN' : 'working'}`);
+          }
         } catch {}
-        console.log(`[demo] intro is now ${broken ? 'BROKEN' : 'working'}`);
       }
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ broken }));
       return;
     }
-    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    let rel = decodeURIComponent(url.pathname.slice(1));
+    if (rel === '' || rel.endsWith('/')) rel += 'index.html';
     const file = normalize(join(DEMO_DIR, rel));
     if (!file.startsWith(normalize(DEMO_DIR)) || file.includes(`${sep}..${sep}`)) {
       res.writeHead(403).end();
@@ -44,7 +53,7 @@ export function startDemoServer(port: number, opts: { broken?: boolean } = {}): 
       if (type.startsWith('text/html')) {
         data = data
           .toString('utf8')
-          .replace('<!--KEEP_THIS_DEMO_STATE-->', `<script>window.KEEP_THIS_DEMO_BROKEN = ${broken};</script>`);
+          .replace('<!--KEEP_THIS_DEMO_STATE-->', `<script>window.KEEP_THIS_DEMO = ${JSON.stringify(broken)};</script>`);
       }
       res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }).end(data);
     } catch {

@@ -1,3 +1,4 @@
+import { condPhrase } from './conditions.js';
 import type { Conditions, Rule, Step, Target, TextValue } from './types.js';
 
 export function targetLabel(targets: Record<string, Target>, name: string): string {
@@ -33,12 +34,13 @@ export function actionLabel(step: Step, targets: Record<string, Target>): string
   if ('fill' in step) return `Type ${textLabel(step.value)} into ${targetLabel(targets, step.fill)}`;
   if ('press' in step) return `Press ${step.press}${step.in ? ` in ${targetLabel(targets, step.in)}` : ''}`;
   if ('select' in step) return `Choose ${JSON.stringify(step.value)} in ${targetLabel(targets, step.select)}`;
+  if ('navigate' in step) return step.navigate === 'reload' ? 'Reload the page' : `Go ${step.navigate}`;
   return 'Checkpoint';
 }
 
-function condList(c: Conditions, targets: Record<string, Target>, verb: string): string {
+function condList(c: Conditions, targets: Record<string, Target>, mode: 'is' | 'stays'): string {
   return Object.entries(c)
-    .map(([name, cond]) => `${targetLabel(targets, name)} ${verb} ${cond}`)
+    .map(([name, cond]) => `${targetLabel(targets, name)} ${condPhrase(cond, mode)}`)
     .join(', ');
 }
 
@@ -47,7 +49,7 @@ export function describeStep(step: Step, targets: Record<string, Target>): strin
   if ('checkpoint' in step) return `Checkpoint: ${condList(step.checkpoint, targets, 'is')}.`;
   let s = actionLabel(step, targets);
   if (step.throughout && Object.keys(step.throughout).length) {
-    s += `; ${condList(step.throughout, targets, 'must stay')} throughout`;
+    s += `; ${condList(step.throughout, targets, 'stays')} throughout`;
   }
   return s + '.';
 }

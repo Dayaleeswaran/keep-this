@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import YAML from 'yaml';
+import { isCondition } from './conditions.js';
 import { describeRule, stepTargets } from './describe.js';
 import type { Rule, Step } from './types.js';
 
@@ -37,7 +38,7 @@ export function validateRule(raw: unknown, source: string): Rule {
   for (const [name, t] of Object.entries(r.targets!)) {
     if (!t || !Array.isArray(t.locators) || !t.locators.length) fail(`target "${name}" needs at least one locator`);
   }
-  const KINDS = ['scroll', 'click', 'fill', 'press', 'select', 'checkpoint'];
+  const KINDS = ['scroll', 'click', 'fill', 'press', 'select', 'navigate', 'checkpoint'];
   r.steps!.forEach((s: Step, i) => {
     const kinds = KINDS.filter((k) => k in s);
     if (kinds.length !== 1) fail(`step ${i + 1} must have exactly one of: ${KINDS.join(', ')}`);
@@ -47,10 +48,13 @@ export function validateRule(raw: unknown, source: string): Rule {
       if (!ok) fail(`step ${i + 1}: "value" must be text or { env: NAME }`);
     }
     if ('select' in s && typeof s.value !== 'string') fail(`step ${i + 1}: "value" must be the option value`);
+    if ('navigate' in s && !['back', 'forward', 'reload'].includes(s.navigate))
+      fail(`step ${i + 1}: "navigate" must be back, forward or reload`);
     if ('press' in s && (typeof s.press !== 'string' || !s.press)) fail(`step ${i + 1}: "press" must be a key name such as Enter`);
     for (const n of stepTargets(s)) if (!r.targets![n]) fail(`step ${i + 1} refers to unknown target "${n}"`);
     for (const c of Object.values(('checkpoint' in s ? s.checkpoint : s.throughout) ?? {}))
-      if (c !== 'visible' && c !== 'hidden') fail(`step ${i + 1}: condition must be "visible" or "hidden", got "${c}"`);
+      if (!isCondition(c))
+        fail(`step ${i + 1}: condition must be visible, hidden, { value: "..." } or { text: "..." }; got ${JSON.stringify(c)}`);
   });
   return r as Rule;
 }

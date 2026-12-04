@@ -27,7 +27,12 @@ export interface Target {
   absentMeansHidden?: boolean;
 }
 
-export type Condition = 'visible' | 'hidden';
+/**
+ * - `visible` / `hidden`: on screen or not (see runtime/page-helpers.ts for the exact meaning)
+ * - `{ value: "lamp" }`: a form field's current value is exactly this
+ * - `{ text: "2 items" }`: the element's text is exactly this (whitespace collapsed)
+ */
+export type Condition = 'visible' | 'hidden' | { value: string } | { text: string };
 
 /** target name -> condition */
 export type Conditions = Record<string, Condition>;
@@ -53,7 +58,9 @@ export type ActionStep =
   /** Press a key, in a target element or wherever focus is. */
   | { press: string; in?: string; throughout?: Conditions; note?: string }
   /** Choose an option of a <select> by its value. */
-  | { select: string; value: string; throughout?: Conditions; note?: string };
+  | { select: string; value: string; throughout?: Conditions; note?: string }
+  /** Use the browser's history: the Back or Forward button, or reload. */
+  | { navigate: 'back' | 'forward' | 'reload'; throughout?: Conditions; note?: string };
 
 export type CheckpointStep = { checkpoint: Conditions; timeout?: number; note?: string };
 

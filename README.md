@@ -24,7 +24,7 @@ git clone https://github.com/Dayaleeswaran/keep-this.git && cd keep-this
 npm install && npm run build
 npx playwright install chromium   # skip if you already have it
 
-npm run demo                       # serves the demo at http://localhost:4173
+npm run demo                       # serves both demos at http://localhost:4173
 ```
 
 In another terminal:
@@ -34,6 +34,25 @@ npm run check                      # PASS
 ```
 
 Now open http://localhost:4173, tick **Break the intro** in the corner, and run `npm run check` again. It fails at step 3 and saves a trace you can open with `npx playwright show-trace`.
+
+**Second demo: a search that survives Back.** Open http://localhost:4173/shop/, search for "lamp", open an item, and press your browser's Back button: the search is still there. Tick **Break the search** and the redesigned page forgets it:
+
+```text
+FAIL  search-survives-back  The search survives opening an item and going back
+
+  ✓ 1. Type "lamp" into "Search field".
+  ✓ 2. Checkpoint: "Result count" has text "2 items", "Oak reading chair link" is hidden.
+  ✓ 3. Click "Brass desk lamp link".
+  ✓ 4. Checkpoint: "Item page heading" is visible.
+  ✓ 5. Go back.
+  ✗ 6. Checkpoint: "Search field" has value "lamp", "Result count" has text "2 items", ...
+      ✗ "Search field" had value "", expected "lamp" after 5s
+      ✗ "Result count" had text "8 items", expected "2 items" after 5s
+      ✓ "Brass desk lamp link" is visible
+      ✗ "Oak reading chair link" was still visible after 5s
+```
+
+Each demo has its own switch, so breaking one never fails the other's rule.
 
 ## Record your own rule
 
@@ -45,9 +64,9 @@ npx keep-this record http://localhost:3000
 
 A Chromium window opens with a small toolbar in the corner.
 
-1. **Record.** The page reloads with clean storage, so the replay starts from the same place. Use the site normally. Clicks, scrolling, typing, Enter/Escape/Tab and dropdown choices are captured.
+1. **Record.** The page reloads with clean storage, so the replay starts from the same place. Use the site normally. Clicks, scrolling, typing, Enter/Escape/Tab, dropdown choices and the browser's Back, Forward and Reload are captured.
 2. **Identify element.** Point at anything you'll want to talk about later, *while it's on screen*. ↑/↓ moves to the parent/child element.
-3. **Add checkpoint.** "This must be visible (or hidden) at this moment."
+3. **Add checkpoint.** "At this moment, this must be visible / hidden / have this value / have this text." Value and text are pre-filled with what the element shows now.
 4. **Pin a condition.** "This must *stay* hidden (or visible) during the last/next action." Checked on every frame.
 5. **Save rule.** Name the behavior. `keep-this` replays it in a fresh browser and saves it only if it passes:
    - `keep-this/rules/<id>.yaml`: the approved behavior, readable in a pull request
@@ -99,9 +118,19 @@ steps:
 | `fill` | `fill: name`, `value: Ada` | Replace the text in a field |
 | `press` | `press: Enter`, `in: name` | Press a key, in a target or wherever focus is |
 | `select` | `select: theme`, `value: dark` | Choose a dropdown option by its value |
+| `navigate` | `navigate: back` | The browser's Back or Forward button, or `reload` |
 | `checkpoint` | `checkpoint: { greeting: visible }` | Wait (up to 5s) until conditions hold |
 
-Any action can carry `throughout: { target: hidden | visible }`, which is checked on every frame while it runs.
+Conditions, used by checkpoints and `throughout`:
+
+| Condition | Holds when |
+|---|---|
+| `visible` | the element is rendered and at least partly on screen |
+| `hidden` | it isn't (scrolled away, `display: none`, `opacity: 0`, ...) |
+| `{ value: "lamp" }` | a form field's value is exactly this |
+| `{ text: "2 items" }` | the element's text is exactly this, ignoring extra whitespace |
+
+Any action can carry `throughout: { target: condition }`, which is checked on every frame while it runs.
 
 **Passwords never land in the repo.** When you type into a password field, the rule stores `value: { env: KEEP_THIS_PASSWORD }` instead of the text. Set that variable locally and as a secret in CI. If it's missing, the check is UNVERIFIED.
 
@@ -157,7 +186,7 @@ The generated tests also run with plain Playwright: `npx playwright test -c keep
 - "Throughout" conditions cannot be followed across a full page navigation; that is reported as UNVERIFIED.
 - Replays use the viewport the rule was recorded at (1280×800 by default).
 
-Roadmap: more conditions (text equals, element count, URL), a second demo (a search filter that survives opening an item and navigating back), and re-recording a rule in place.
+Roadmap: more conditions (text contains, element count, URL), re-recording a rule in place, and a short clip of both demos for this README.
 
 ## Develop
 

@@ -76,13 +76,14 @@
 <div id="demo-controls">
   <label><input type="checkbox" id="break-toggle"> Break the intro</label>
   <small id="break-help">Off: the entrance plays once. On: it flashes back for ~0.5s when you scroll up to the top.</small>
+  <small><a href="/shop/">Second demo: a search that survives Back →</a></small>
 </div>
 
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
-  const BROKEN = params.has('broken') ? params.get('broken') !== '0' : !!window.KEEP_THIS_DEMO_BROKEN;
-  const SERVER_STATE = typeof window.KEEP_THIS_DEMO_BROKEN === 'boolean';
+  const BROKEN = params.has('broken') ? params.get('broken') !== '0' : !!(window.KEEP_THIS_DEMO && window.KEEP_THIS_DEMO.intro);
+  const SERVER_STATE = !!window.KEEP_THIS_DEMO;
   // ?flash=<ms> changes how long the broken intro flashes; ?flash=frame shows it for a single painted frame.
   const FLASH = params.get('flash') || '450';
 
@@ -152,7 +153,7 @@
     sessionStorage.removeItem('lantern-entered');
     if (SERVER_STATE) {
       // Served by `keep-this demo`: flip the server-side switch so `keep-this check` sees it too.
-      await fetch('/__demo/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ broken: toggle.checked }) });
+      await fetch('/__demo/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ demo: 'intro', broken: toggle.checked }) });
       params.delete('broken');
     } else {
       params.set('broken', toggle.checked ? '1' : '0');

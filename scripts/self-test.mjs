@@ -16,8 +16,8 @@ const ok = (cond, msg, extra = '') => {
   console.log(`${cond ? '  ✓' : '  ✗'} ${msg}${!cond && extra ? `\n      ${extra}` : ''}`);
   if (!cond) failures++;
 };
-const setBroken = (broken) =>
-  fetch(`${baseURL}/__demo/state`, { method: 'POST', body: JSON.stringify({ broken }) });
+const setBroken = (broken, demo = 'intro') =>
+  fetch(`${baseURL}/__demo/state`, { method: 'POST', body: JSON.stringify({ demo, broken }) });
 const firstProblem = (r) => r.steps.flatMap((s) => s.lines).find((l) => l.status !== 'pass')?.text ?? r.error ?? '';
 
 const server = await startDemoServer(PORT);
@@ -239,6 +239,86 @@ try {
   } finally {
     process.chdir(repo);
     await rm(work2, { recursive: true, force: true });
+  }
+
+  console.log('\nSearch survives Back (value/text conditions, navigate)');
+  const search = await loadRule('keep-this/rules/search-survives-back.yaml');
+  r = await runRule(search, opts);
+  ok(r.status === 'pass', 'search rule passes on the working shop', firstProblem(r));
+  await setBroken(true, 'search');
+  r = await runRule(search, opts);
+  const lines = r.steps.flatMap((s) => s.lines).filter((l) => l.status === 'fail').map((l) => l.text);
+  ok(r.status === 'fail' && r.steps.at(-1)?.index === 5, 'broken shop fails at the checkpoint after going back', firstProblem(r));
+  ok(lines.some((t) => /had value "", expected "lamp"/.test(t)), 'failure shows the value it found', lines.join(' | '));
+  ok(lines.some((t) => /had text "8 items", expected "2 items"/.test(t)), 'failure shows the text it found', lines.join(' | '));
+  r = await runRule(rule, opts);
+  ok(r.status === 'pass', 'breaking the shop does not affect the entrance rule', firstProblem(r));
+  await setBroken(false, 'search');
+  r = await runRule({ ...search, steps: [{ navigate: 'back' }] }, opts);
+  ok(r.status === 'fail' && /nothing to go back to/.test(firstProblem(r)), 'going back with no history fails clearly', firstProblem(r));
+
+  console.log('\nRecorder: Back/Forward and a value checkpoint');
+  const work3 = await mkdtemp(join(tmpdir(), 'keep-this-rec-'));
+  process.chdir(work3);
+  try {
+    await record(`${baseURL}/shop/`, {
+      baseURL,
+      config: {},
+      headless: true,
+      drive: async (page) => {
+        const bar = page.locator('keep-this-toolbar');
+        const btn = (name) => bar.getByRole('button', { name });
+        await btn('● Record').click();
+        await page.waitForLoadState('load');
+        await btn('■ Stop').waitFor();
+
+        await page.locator('#q').click();
+        await page.keyboard.type('lamp');
+        await page.waitForTimeout(1500); // let the typing settle into one step
+        await page.getByRole('link', { name: 'Brass desk lamp' }).click();
+        await page.waitForURL(/item\.html/);
+        await page.goBack();
+        await page.waitForURL(/shop\/\?q=lamp/);
+        await page.goForward();
+        await page.waitForURL(/item\.html/);
+        await page.goBack();
+        await page.waitForURL(/shop\/\?q=lamp/);
+        await btn('✓ Add checkpoint').waitFor();
+
+        await btn('✓ Add checkpoint').click();
+        await bar.locator('select[name=target]').selectOption('__pick');
+        const b = await page.locator('#q').boundingBox();
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+        await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+        await bar.locator('input[name=description]').fill('Search field');
+        await btn('Add').click();
+        await bar.locator('form[data-f=checkpoint]').waitFor();
+        await bar.locator('select[name=cond]').selectOption('value');
+        const expected = bar.locator('input[name=expected]');
+        await expected.waitFor();
+        await page.waitForFunction(() => document.querySelector('keep-this-toolbar').shadowRoot.querySelector('input[name=expected]')?.value === 'lamp', null, { timeout: 5000 }).catch(() => {});
+        ok((await expected.inputValue()) === 'lamp', '"has value" is pre-filled with what the field shows', await expected.inputValue());
+        await btn('Add').click();
+        await btn('✓ Add checkpoint').waitFor();
+
+        await btn('Save rule…').click();
+        await bar.locator('input[name=name]').fill('Search survives back');
+        await btn(/Verify & save/).click();
+        await bar.getByText(/Replay passed|Not saved/).waitFor({ timeout: 60_000 });
+        const msg = await bar.locator('.result').textContent();
+        ok(/Replay passed/.test(msg), 'recorded back/forward flow replays and saves', msg);
+      },
+    });
+    const rec = (await loadRules())[0]?.rule;
+    const got = rec ? rec.steps.map((s) => ('navigate' in s ? `navigate:${s.navigate}` : Object.keys(s)[0])) : [];
+    console.log(`      steps: ${got.join(', ')}`);
+    ok(JSON.stringify(got) === JSON.stringify(['fill', 'click', 'navigate:back', 'navigate:forward', 'navigate:back', 'checkpoint']),
+      'Back, Forward, Back recorded as such (no spurious reload)', got.join(', '));
+    const cp = rec?.steps.at(-1)?.checkpoint;
+    ok(cp && Object.values(cp).some((c) => c && c.value === 'lamp'), 'checkpoint stores { value: "lamp" }', JSON.stringify(cp));
+  } finally {
+    process.chdir(repo);
+    await rm(work3, { recursive: true, force: true });
   }
 
   console.log('\nGenerated Playwright test');

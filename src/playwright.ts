@@ -40,6 +40,8 @@ export function keepThis(page: Page, targets: Record<string, Target>) {
       check(await s.select(target, value, opts.throughout)),
     press: async (key: string, opts: { in?: string; throughout?: Conditions } = {}) =>
       check(await s.press(key, opts.in, opts.throughout)),
+    navigate: async (to: 'back' | 'forward' | 'reload', opts: { throughout?: Conditions } = {}) =>
+      check(await s.navigate(to, opts.throughout)),
     checkpoint: async (conds: Conditions, opts: { timeout?: number } = {}) =>
       check(await s.checkpoint(conds, opts.timeout)),
   };
