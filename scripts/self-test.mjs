@@ -279,17 +279,23 @@ try {
         await reloaded;
         await btn('■ Stop').waitFor();
 
+        // Like a person watching the toolbar: wait until each step shows up before the next action.
+        const steps = (n) => bar.locator('.status', { hasText: `recording · ${n} step${n === 1 ? '' : 's'}` }).waitFor();
         await page.locator('#q').click();
         await page.keyboard.type('lamp');
-        await page.waitForTimeout(1500); // let the typing settle into one step
+        await steps(1);
         await page.getByRole('link', { name: 'Brass desk lamp' }).click();
         await page.waitForURL(/item\.html/);
+        await steps(2);
         await page.goBack();
         await page.waitForURL(/shop\/\?q=lamp/);
+        await steps(3);
         await page.goForward();
         await page.waitForURL(/item\.html/);
+        await steps(4);
         await page.goBack();
         await page.waitForURL(/shop\/\?q=lamp/);
+        await steps(5);
         await btn('✓ Add checkpoint').waitFor();
 
         await btn('✓ Add checkpoint').click();
