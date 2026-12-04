@@ -223,7 +223,9 @@
     } else if (view === 'checkpoint') {
       html += `<form data-f="checkpoint"><b>Add checkpoint</b><div class="hint">Must be true at this moment, before the next action.</div>
         <label>Element</label><select name="target">${targetOptions(viewData.target)}</select>
-        <label>Condition</label><select name="cond"><option value="visible">is visible</option><option value="hidden">is hidden</option></select>
+        <label>Condition</label><select name="cond">${[['visible', 'is visible'], ['hidden', 'is hidden'], ['value', 'has value…'], ['text', 'has text…']]
+          .map(([v, l]) => `<option value="${v}" ${viewData.cond === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${viewData.cond === 'value' || viewData.cond === 'text' ? `<label>Exactly</label><input type="text" name="expected" value="${esc(viewData.expected ?? '')}">` : ''}
         <div class="row" style="margin:10px 0 0"><button class="b primary" type="submit">Add</button><button class="b" type="button" data-a="cancel">Cancel</button></div></form>`;
     } else if (view === 'pin') {
       const last = state.lastAction;
@@ -449,7 +451,7 @@
       view = 'main';
       await refresh(t ? t.state : undefined);
     } else if (a === 'checkpoint' || a === 'pin') {
-      view = a; viewData = { target: state.targets[state.targets.length - 1]?.key }; render();
+      view = a; viewData = { target: state.targets[state.targets.length - 1]?.key, cond: a === 'checkpoint' ? 'visible' : 'hidden' }; render();
     } else if (a === 'save') { view = 'save'; viewData = {}; render(); }
     else if (a === 'cancel') {
       if (view === 'name-target' && viewData.resolve) viewData.resolve(null);
@@ -461,13 +463,26 @@
       const formView = view;
       const t = await pickTarget();
       view = formView;
-      if (t) { state = t.state; viewData = { target: t.key }; }
+      if (t) { state = t.state; viewData = { ...viewData, target: t.key, resolve: undefined, submitted: false }; }
+      if (view === 'checkpoint') await inspectForCheckpoint();
+      render();
+    } else if (view === 'checkpoint' && (e.target.name === 'target' || e.target.name === 'cond')) {
+      viewData[e.target.name] = e.target.value;
+      await inspectForCheckpoint();
       render();
     } else if (view === 'save' && e.target.name === 'name') {
       viewData.name = e.target.value;
     }
   });
+  // Pre-fill "has value / has text" with what the element shows right now.
+  async function inspectForCheckpoint() {
+    if (viewData.cond !== 'value' && viewData.cond !== 'text') return;
+    if (!viewData.target || viewData.target === '__pick') return;
+    const st = await send('inspect', { target: viewData.target });
+    if (st && st.found) viewData.expected = viewData.cond === 'value' ? st.value ?? '' : st.text;
+  }
   body.addEventListener('input', async (e) => {
+    if (view === 'checkpoint' && e.target.name === 'expected') { viewData.expected = e.target.value; return; }
     if (view === 'save' && e.target.name === 'name') {
       viewData.name = e.target.value;
       const exists = await send('exists', { name: e.target.value });
@@ -485,8 +500,10 @@
       viewData.resolve(res);
     } else if (kind === 'checkpoint') {
       if (f.get('target') === '__pick') return;
+      const c = f.get('cond');
+      const cond = c === 'value' || c === 'text' ? { [c]: String(f.get('expected') ?? '') } : c;
       view = 'main';
-      refresh(await send('checkpoint', { target: f.get('target'), cond: f.get('cond') }));
+      refresh(await send('checkpoint', { target: f.get('target'), cond }));
     } else if (kind === 'pin') {
       if (f.get('target') === '__pick') return;
       view = 'main';
@@ -501,5 +518,27 @@
     }
   });
 
-  refresh();
+  // ------------------------------------------------------------------ history
+  // The CLI keeps the trail of pages visited and decides whether a history move was Back or Forward.
+  const loaded = (navType) => {
+    if (!state.recording) return;
+    flushTyping();
+    flushScroll();
+    send('loaded', { url: location.href, navType }).then(refresh);
+  };
+  for (const m of ['pushState', 'replaceState']) {
+    const orig = history[m];
+    history[m] = function (...args) {
+      const r = orig.apply(this, args);
+      if (m === 'pushState') loaded('navigate');
+      return r;
+    };
+  }
+  addEventListener('popstate', () => loaded('back_forward'));
+  addEventListener('pageshow', (e) => { if (e.persisted) loaded('back_forward'); });
+
+  refresh().then(() => {
+    const nav = performance.getEntriesByType('navigation')[0];
+    loaded(nav ? nav.type : 'navigate');
+  });
 })();

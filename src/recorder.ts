@@ -8,7 +8,7 @@ import { writePlaywrightConfig, writeSpec } from './generate.js';
 import { formatResult } from './report.js';
 import { RULES_DIR, saveRule, slugify } from './rules.js';
 import { runRule } from './runner.js';
-import { describeLocator, toLocator } from './runtime/targets.js';
+import { describeLocator, resolveTarget, toLocator } from './runtime/targets.js';
 import type { Condition, Config, LocatorSpec, Rule, ScrollAction, Step, Target, TextValue } from './types.js';
 
 const TOOLBAR = fileURLToPath(new URL('../assets/toolbar.js', import.meta.url));
@@ -29,6 +29,8 @@ type Msg =
   | { type: 'fill'; pick: Pick; value: string; secret?: boolean }
   | { type: 'select'; pick: Pick; value: string }
   | { type: 'press'; key: string; pick: Pick | null }
+  | { type: 'loaded'; url: string; navType: string }
+  | { type: 'inspect'; target: string }
   | { type: 'target'; pick: Pick }
   | { type: 'checkpoint'; target: string; cond: Condition }
   | { type: 'pin'; target: string; cond: Condition; when: 'last' | 'next' }
@@ -61,6 +63,11 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
   let saving = false;
   /** Password values typed while recording: kept in memory for the save-time replay, never written to disk. */
   const secrets = new Map<string, string>();
+  /** Pages visited while recording, to tell a Back from a Forward. */
+  let trail: string[] = [];
+  let pos = -1;
+  /** The load the recorder itself triggers when recording starts is not a user step. */
+  let startLoadPending = false;
 
   const toRuleUrl = (href: string): string => {
     const u = new URL(href);
@@ -133,6 +140,9 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
         steps = [];
         targets = {};
         pending = {};
+        trail = [];
+        pos = -1;
+        startLoadPending = true;
         startUrl = toRuleUrl(page.url());
         const href = page.url();
         setTimeout(async () => {
@@ -206,6 +216,38 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
           }
         } else pending[msg.target] = msg.cond;
         return view();
+      }
+      case 'loaded': {
+        if (!recording) return view();
+        if (startLoadPending) {
+          startLoadPending = false;
+          trail = [msg.url];
+          pos = 0;
+          return view();
+        }
+        if (msg.navType === 'back_forward') {
+          const forward = trail[pos + 1] === msg.url && trail[pos - 1] !== msg.url;
+          pos = forward ? pos + 1 : Math.max(0, pos - 1);
+          pushAction({ navigate: forward ? 'forward' : 'back' });
+        } else if (msg.navType === 'reload') {
+          pushAction({ navigate: 'reload' });
+        } else if (trail[pos] !== msg.url) {
+          trail = trail.slice(0, pos + 1);
+          trail.push(msg.url);
+          pos = trail.length - 1;
+        }
+        return view();
+      }
+      case 'inspect': {
+        const t = targets[msg.target];
+        if (!t) return { found: false };
+        const r = await resolveTarget(page, t);
+        if (!r.found) return { found: false };
+        return r.handle.evaluate((el) => ({
+          found: true,
+          value: /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ? (el as HTMLInputElement).value : null,
+          text: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        }));
       }
       case 'exists':
         return existsSync(join(RULES_DIR, `${slugify(msg.name)}.yaml`));
