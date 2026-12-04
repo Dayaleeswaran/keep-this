@@ -84,7 +84,11 @@
     return parts.join(' > ');
   }
 
-  const ROLE_WORD = { heading: 'Heading', button: 'Button', link: 'Link', region: 'Region', img: 'Image', textbox: 'Text box', navigation: 'Navigation', dialog: 'Dialog', checkbox: 'Checkbox' };
+  const ROLE_WORD = {
+    heading: 'heading', button: 'button', link: 'link', region: 'section', img: 'image', textbox: 'field', searchbox: 'search field',
+    combobox: 'dropdown', listbox: 'list', navigation: 'navigation', dialog: 'dialog', checkbox: 'checkbox', radio: 'option',
+    tab: 'tab', menuitem: 'menu item', slider: 'slider', switch: 'switch',
+  };
 
   function describe(el) {
     const candidates = [];
@@ -108,8 +112,8 @@
     if (!candidates.some((c) => c.by === 'css' && c.value === path)) candidates.push({ by: 'css', value: path });
 
     let description;
-    if (role && name) description = `${ROLE_WORD[role] || role} "${name.slice(0, 40)}"`;
-    else if (name || (text && text.length <= 40)) description = `"${(name || text).slice(0, 40)}"`;
+    if (role && name) description = `${name.slice(0, 40)} ${ROLE_WORD[role] || role}`;
+    else if (name || (text && text.length <= 40)) description = (name || text).slice(0, 40);
     else {
       const tid = candidates.find((c) => c.by === 'testid');
       description = tid ? tid.value.replace(/[-_]/g, ' ') : el.tagName.toLowerCase() + (el.classList[0] ? `.${el.classList[0]}` : '');
@@ -475,6 +479,8 @@
     const f = new FormData(e.target);
     const kind = e.target.dataset.f;
     if (kind === 'name-target') {
+      if (viewData.submitted) return;
+      viewData.submitted = true;
       const res = await send('target', { pick: { ...viewData, resolve: undefined, description: f.get('description') || viewData.description } });
       viewData.resolve(res);
     } else if (kind === 'checkpoint') {

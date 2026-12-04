@@ -163,7 +163,9 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
         const key = await addTarget(page, msg.pick);
         let value: TextValue = msg.value;
         if (msg.secret) {
-          const env = `KEEP_THIS_${key.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+          const named = msg.pick.candidates.find((c) => c.by === 'label' || (c.by === 'role' && c.name));
+          const base = named ? (named.by === 'label' ? named.value : named.by === 'role' ? named.name! : key) : key;
+          const env = `KEEP_THIS_${base.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
           secrets.set(env, msg.value);
           value = { env };
           console.log(`  password field: the rule will read it from $${env} (not saved to disk)`);
