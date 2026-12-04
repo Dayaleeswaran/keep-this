@@ -10,6 +10,10 @@ export function toLocator(page: Page, spec: LocatorSpec): Locator {
         ...(spec.name !== undefined ? { name: spec.name, exact: true } : {}),
         includeHidden: true,
       });
+    case 'label':
+      return page.getByLabel(spec.value, { exact: true });
+    case 'placeholder':
+      return page.getByPlaceholder(spec.value, { exact: true });
     case 'text':
       return page.getByText(spec.value, { exact: true });
     case 'css':
@@ -25,6 +29,7 @@ export function testidCss(spec: { value: string; attr?: string }): string {
 export function inPageCss(spec: LocatorSpec): string | null {
   if (spec.by === 'testid') return testidCss(spec);
   if (spec.by === 'css') return spec.value;
+  if (spec.by === 'placeholder') return `[placeholder=${JSON.stringify(spec.value)}]`;
   return null;
 }
 
@@ -34,6 +39,10 @@ export function describeLocator(spec: LocatorSpec): string {
       return `${spec.attr ?? 'data-testid'}="${spec.value}"`;
     case 'role':
       return spec.name !== undefined ? `role=${spec.role} "${spec.name}"` : `role=${spec.role}`;
+    case 'label':
+      return `label "${spec.value}"`;
+    case 'placeholder':
+      return `placeholder "${spec.value}"`;
     case 'text':
       return `text "${spec.value}"`;
     case 'css':

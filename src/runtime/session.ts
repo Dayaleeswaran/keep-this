@@ -1,6 +1,6 @@
-import type { ElementHandle, Page } from 'playwright';
+import type { ElementHandle, Locator, Page } from 'playwright';
 import { actionLabel, targetLabel } from '../describe.js';
-import type { Condition, Conditions, ScrollAction, Status, Step, StepOutcome, Target } from '../types.js';
+import type { Condition, Conditions, ScrollAction, Status, Step, StepOutcome, Target, TextValue } from '../types.js';
 import { PAGE_HELPERS } from './page-helpers.js';
 import { inPageCss, resolveTarget } from './targets.js';
 
@@ -62,6 +62,9 @@ export class Session {
   async run(step: Step): Promise<Outcome> {
     if ('checkpoint' in step) return this.checkpoint(step.checkpoint, step.timeout);
     if ('scroll' in step) return this.scroll(step.scroll, step.throughout);
+    if ('fill' in step) return this.fill(step.fill, step.value, step.throughout);
+    if ('press' in step) return this.press(step.press, step.in, step.throughout);
+    if ('select' in step) return this.select(step.select, step.value, step.throughout);
     return this.click(step.click, step.throughout);
   }
 
@@ -85,7 +88,55 @@ export class Session {
   }
 
   async click(name: string, throughout?: Conditions): Promise<Outcome> {
-    const label = actionLabel({ click: name }, this.targets);
+    return this.onTarget(name, actionLabel({ click: name }, this.targets), 'click', throughout, (l) =>
+      l.click({ timeout: 5000 }),
+    );
+  }
+
+  async fill(name: string, value: TextValue, throughout?: Conditions): Promise<Outcome> {
+    let text: string;
+    if (typeof value === 'object') {
+      const v = process.env[value.env];
+      if (v === undefined) {
+        return outcome([
+          { status: 'unverified', text: `Environment variable ${value.env} is not set, so ${this.label(name)} could not be filled` },
+        ]);
+      }
+      text = v;
+    } else text = value;
+    const label = actionLabel({ fill: name, value }, this.targets);
+    return this.onTarget(name, label, 'type into', throughout, (l) => l.fill(text, { timeout: 5000 }));
+  }
+
+  async select(name: string, value: string, throughout?: Conditions): Promise<Outcome> {
+    const label = actionLabel({ select: name, value }, this.targets);
+    return this.onTarget(name, label, `choose "${value}" in`, throughout, async (l) => {
+      await l.selectOption(value, { timeout: 5000 });
+    });
+  }
+
+  async press(key: string, inTarget?: string, throughout?: Conditions): Promise<Outcome> {
+    const label = actionLabel({ press: key, in: inTarget }, this.targets);
+    if (inTarget) return this.onTarget(inTarget, label, `press ${key} in`, throughout, (l) => l.press(key, { timeout: 5000 }));
+    return this.withThroughout(label, throughout, async () => {
+      try {
+        await this.page.keyboard.press(key);
+      } catch (e) {
+        return { status: 'fail', text: `Could not press ${key}: ${(e as Error).message.split('\n')[0]}` };
+      }
+      await this.afterAction();
+      return null;
+    });
+  }
+
+  /** Resolve a target, then act on it while any "throughout" conditions are watched. */
+  private async onTarget(
+    name: string,
+    label: string,
+    verb: string,
+    throughout: Conditions | undefined,
+    act: (l: Locator) => Promise<unknown>,
+  ): Promise<Outcome> {
     const target = this.targets[name];
     if (!target) return outcome([{ status: 'unverified', text: `Unknown target "${name}" in rule` }]);
     const r = await resolveTarget(this.page, target);
@@ -96,14 +147,18 @@ export class Session {
     }
     return this.withThroughout(label, throughout, async () => {
       try {
-        await r.locator.click({ timeout: 5000 });
+        await act(r.locator);
       } catch (e) {
-        return { status: 'fail', text: `Could not click ${this.label(name)}: ${(e as Error).message.split('\n')[0]}` };
+        return { status: 'fail', text: `Could not ${verb} ${this.label(name)}: ${(e as Error).message.split('\n')[0]}` };
       }
-      await this.page.waitForLoadState('domcontentloaded').catch(() => {});
-      await this.settle();
+      await this.afterAction();
       return null;
     });
+  }
+
+  private async afterAction(): Promise<void> {
+    await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+    await this.settle();
   }
 
   async checkpoint(conds: Conditions, timeout = 5000): Promise<Outcome> {

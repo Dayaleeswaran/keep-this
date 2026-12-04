@@ -9,6 +9,8 @@
 export type LocatorSpec =
   | { by: 'testid'; value: string; attr?: string }
   | { by: 'role'; role: string; name?: string }
+  | { by: 'label'; value: string }
+  | { by: 'placeholder'; value: string }
   | { by: 'text'; value: string }
   | { by: 'css'; value: string };
 
@@ -37,10 +39,25 @@ export interface ScrollAction {
   at?: { x: number; y: number };
 }
 
-export type Step =
+/**
+ * Text to type. A plain string, or `{ env: NAME }` to read it from an environment
+ * variable at run time (used for passwords, so secrets never land in the repo).
+ */
+export type TextValue = string | { env: string };
+
+export type ActionStep =
   | { scroll: ScrollAction; throughout?: Conditions; note?: string }
   | { click: string; throughout?: Conditions; note?: string }
-  | { checkpoint: Conditions; timeout?: number; note?: string };
+  /** Replace the contents of a text field. */
+  | { fill: string; value: TextValue; throughout?: Conditions; note?: string }
+  /** Press a key, in a target element or wherever focus is. */
+  | { press: string; in?: string; throughout?: Conditions; note?: string }
+  /** Choose an option of a <select> by its value. */
+  | { select: string; value: string; throughout?: Conditions; note?: string };
+
+export type CheckpointStep = { checkpoint: Conditions; timeout?: number; note?: string };
+
+export type Step = ActionStep | CheckpointStep;
 
 export interface Rule {
   keepThis: 1;
