@@ -29,7 +29,7 @@ type Msg =
   | { type: 'fill'; pick: Pick; value: string; secret?: boolean }
   | { type: 'select'; pick: Pick; value: string }
   | { type: 'press'; key: string; pick: Pick | null }
-  | { type: 'loaded'; url: string; navType: string }
+  | { type: 'loaded'; url: string; navType: string; index?: number | null }
   | { type: 'inspect'; target: string }
   | { type: 'target'; pick: Pick }
   | { type: 'checkpoint'; target: string; cond: Condition }
@@ -68,6 +68,8 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
   let pos = -1;
   /** The load the recorder itself triggers when recording starts is not a user step. */
   let startLoadPending = false;
+  /** Position in the tab's history at the last page shown (from the Navigation API), if known. */
+  let histIndex: number | null = null;
 
   const toRuleUrl = (href: string): string => {
     const u = new URL(href);
@@ -142,6 +144,7 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
         pending = {};
         trail = [];
         pos = -1;
+        histIndex = null;
         startLoadPending = true;
         startUrl = toRuleUrl(page.url());
         const href = page.url();
@@ -219,6 +222,9 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
       }
       case 'loaded': {
         if (!recording) return view();
+        const idx = typeof msg.index === 'number' ? msg.index : null;
+        const prevIdx = histIndex;
+        if (idx !== null) histIndex = idx;
         if (startLoadPending) {
           startLoadPending = false;
           trail = [msg.url];
@@ -226,7 +232,11 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
           return view();
         }
         if (msg.navType === 'back_forward') {
-          const forward = trail[pos + 1] === msg.url && trail[pos - 1] !== msg.url;
+          // Prefer the browser's own history position; fall back to our trail of visited URLs.
+          const forward =
+            idx !== null && prevIdx !== null && idx !== prevIdx
+              ? idx > prevIdx
+              : trail[pos + 1] === msg.url && trail[pos - 1] !== msg.url;
           pos = forward ? pos + 1 : Math.max(0, pos - 1);
           pushAction({ navigate: forward ? 'forward' : 'back' });
         } else if (msg.navType === 'reload') {
