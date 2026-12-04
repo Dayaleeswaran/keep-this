@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern House — keep-this demo</title>
+<!--KEEP_THIS_DEMO_STATE-->
+<style>
+  :root {
+    --ink: #1d1a16; --paper: #f6f1e7; --accent: #c2410c; --door: #2b2520; --door-edge: #4a3f35; --muted: #6b6256;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 17px/1.6 Georgia, 'Times New Roman', serif; color: var(--ink); background: var(--paper); }
+
+  /* ---------- Entrance ---------- */
+  #gate-track { height: 160vh; }
+  #gate {
+    position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; overflow: hidden;
+    background: radial-gradient(ellipse at center, #3a2f26 0%, #120f0c 75%);
+  }
+  #gate[hidden] { display: none; }
+  .door {
+    position: absolute; top: 0; bottom: 0; width: 50%; background: var(--door);
+    background-image: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255,255,255,.04) 46px 48px);
+    border: 2px solid var(--door-edge); will-change: transform;
+  }
+  .door.left { left: 0; border-right-width: 4px; }
+  .door.right { right: 0; border-left-width: 4px; }
+  .gate-title { position: relative; z-index: 1; text-align: center; color: #f3e3c3; pointer-events: none; }
+  .gate-title h2 { font-size: clamp(32px, 6vw, 64px); margin: 0; letter-spacing: .04em; font-weight: normal; }
+  .gate-title p { margin: .5em 0 0; opacity: .7; font-style: italic; }
+
+  /* ---------- Homepage ---------- */
+  .hero { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px; }
+  .hero h1 { font-size: clamp(40px, 8vw, 88px); margin: 0; font-weight: normal; }
+  .hero p { color: var(--muted); max-width: 32em; margin: 1em auto 0; }
+  section.room { max-width: 40em; margin: 0 auto; padding: 18vh 24px; border-top: 1px solid #e2d8c6; }
+  section.room h2 { font-weight: normal; color: var(--accent); }
+
+  /* ---------- Demo controls ---------- */
+  #demo-controls {
+    position: fixed; left: 16px; bottom: 16px; z-index: 20; background: #fff; color: #222;
+    font: 13px/1.4 system-ui, sans-serif; padding: 10px 12px; border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.18); max-width: calc(100vw - 32px);
+  }
+  #demo-controls label { display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 600; }
+  #demo-controls small { display: block; color: #666; margin-top: 4px; }
+  #demo-controls.broken { outline: 2px solid #dc2626; }
+</style>
+</head>
+<body>
+
+<div id="gate-track" aria-hidden="true"></div>
+<div id="gate" data-testid="entrance-gate" role="region" aria-label="Entrance">
+  <div class="door left"></div>
+  <div class="door right"></div>
+  <div class="gate-title">
+    <h2>Lantern House</h2>
+    <p>scroll to open the doors</p>
+  </div>
+</div>
+
+<main>
+  <header class="hero">
+    <div>
+      <h1>Welcome in</h1>
+      <p>You made it through the doors. The entrance plays once per visit — scrolling back up should never reopen it.</p>
+    </div>
+  </header>
+  <section class="room"><h2>The reading room</h2><p>Lamps, long tables and a quiet that makes you lower your voice. Scroll on; nothing here should send you back outside.</p></section>
+  <section class="room"><h2>The courtyard</h2><p>A small fountain, a fig tree, and a bench that has heard every secret in the building.</p></section>
+  <section class="room"><h2>The roof</h2><p>The best view in the house. Now scroll all the way back to the top and watch the doors stay open.</p></section>
+</main>
+
+<div id="demo-controls">
+  <label><input type="checkbox" id="break-toggle"> Break the intro</label>
+  <small id="break-help">Off: the entrance plays once. On: it flashes back for ~0.5s when you scroll up to the top.</small>
+</div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const BROKEN = params.has('broken') ? params.get('broken') !== '0' : !!window.KEEP_THIS_DEMO_BROKEN;
+  const SERVER_STATE = typeof window.KEEP_THIS_DEMO_BROKEN === 'boolean';
+  // ?flash=<ms> changes how long the broken intro flashes; ?flash=frame shows it for a single painted frame.
+  const FLASH = params.get('flash') || '450';
+
+  const gate = document.getElementById('gate');
+  const track = document.getElementById('gate-track');
+  const left = gate.querySelector('.door.left');
+  const right = gate.querySelector('.door.right');
+  const title = gate.querySelector('.gate-title');
+
+  function render(p) {
+    const open = Math.min(1, p / 0.85);
+    left.style.transform = `translateX(${-open * 100}%)`;
+    right.style.transform = `translateX(${open * 100}%)`;
+    title.style.opacity = String(1 - Math.min(1, p / 0.4));
+    gate.style.opacity = String(1 - Math.max(0, (p - 0.85) / 0.15));
+  }
+
+  let entered = sessionStorage.getItem('lantern-entered') === '1';
+  let enteredAt = 0;
+  let lastY = scrollY;
+  let flashing = false;
+
+  function enter() {
+    entered = true;
+    enteredAt = performance.now();
+    sessionStorage.setItem('lantern-entered', '1');
+    gate.hidden = true;
+    const h = track.offsetHeight;
+    track.style.display = 'none';
+    // Keep the homepage where it was on screen after the track collapses.
+    window.scrollTo(0, Math.max(0, scrollY - h));
+    lastY = scrollY;
+  }
+
+  if (entered) { gate.hidden = true; track.style.display = 'none'; }
+  else render(0);
+
+  addEventListener('scroll', () => {
+    const y = scrollY;
+    const goingUp = y < lastY;
+    lastY = y;
+    if (!entered) {
+      const p = Math.min(1, y / track.offsetHeight);
+      render(p);
+      if (p >= 1) enter();
+      return;
+    }
+    // THE BUG (only when "Break the intro" is on): a stale handler re-arms the intro
+    // near the top of the page, then a later check notices you already entered and
+    // hides it again. The final state looks right; the visitor still sees a flash.
+    if (BROKEN && goingUp && y < 120 && !flashing && performance.now() - enteredAt > 300) {
+      flashing = true;
+      gate.hidden = false;
+      render(0.3);
+      const hide = () => { gate.hidden = true; flashing = false; };
+      if (FLASH === 'frame') requestAnimationFrame(() => requestAnimationFrame(hide));
+      else setTimeout(hide, Number(FLASH) || 450);
+    }
+  }, { passive: true });
+
+  // ---------- demo controls ----------
+  const toggle = document.getElementById('break-toggle');
+  const panel = document.getElementById('demo-controls');
+  toggle.checked = BROKEN;
+  panel.classList.toggle('broken', BROKEN);
+  toggle.addEventListener('change', async () => {
+    sessionStorage.removeItem('lantern-entered');
+    if (SERVER_STATE) {
+      // Served by `keep-this demo`: flip the server-side switch so `keep-this check` sees it too.
+      await fetch('/__demo/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ broken: toggle.checked }) });
+      params.delete('broken');
+    } else {
+      params.set('broken', toggle.checked ? '1' : '0');
+    }
+    const q = params.toString();
+    location.replace(location.pathname + (q ? '?' + q : ''));
+  });
+  if (SERVER_STATE) document.getElementById('break-help').textContent += ' Runs of `keep-this check` see this switch too.';
+  window.scrollTo(0, 0);
+})();
+</script>
+</body>
+</html>
