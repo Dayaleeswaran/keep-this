@@ -1,4 +1,5 @@
 import type { ElementHandle, Locator, Page } from 'playwright';
+import { brokeHow, condPhrase, holds, whyNot, type ElementState } from '../conditions.js';
 import { actionLabel, targetLabel } from '../describe.js';
 import type { Condition, Conditions, ScrollAction, Status, Step, StepOutcome, Target, TextValue } from '../types.js';
 import { PAGE_HELPERS } from './page-helpers.js';
@@ -33,6 +34,7 @@ interface WatchResult {
     firstBadScrollY: number | null;
     lastBadAt: number | null;
     lost: boolean;
+    seen: string | null;
   }[];
 }
 
@@ -163,7 +165,7 @@ export class Session {
 
   async checkpoint(conds: Conditions, timeout = 5000): Promise<Outcome> {
     const deadline = Date.now() + timeout;
-    const state = new Map<string, { identified: boolean; visible?: boolean; reason?: string }>();
+    const state = new Map<string, { identified: boolean; el?: ElementState | null; reason?: string }>();
     const pending = new Set(Object.keys(conds));
     const lines: Line[] = [];
     for (const name of [...pending]) {
@@ -177,17 +179,18 @@ export class Session {
       for (const name of [...pending]) {
         const target = this.targets[name]!;
         const r = await resolveTarget(this.page, target);
-        let vis: boolean | undefined;
         if (r.found) {
-          vis = await r.handle.evaluate((el) => (window as any).__keepThis.visible(el)).catch(() => undefined);
-          state.set(name, { identified: vis !== undefined, visible: vis });
+          const el = (await r.handle
+            .evaluate((el) => (window as any).__keepThis.state(el))
+            .catch(() => undefined)) as ElementState | undefined;
+          state.set(name, el ? { identified: true, el } : { identified: false, reason: 'left the page' });
+          if (el && holds(conds[name]!, el)) pending.delete(name);
         } else if (r.absent && target.absentMeansHidden) {
-          vis = false;
-          state.set(name, { identified: true, visible: false });
+          state.set(name, { identified: true, el: null });
+          if (holds(conds[name]!, null)) pending.delete(name);
         } else {
           state.set(name, { identified: false, reason: r.reason });
         }
-        if (vis !== undefined && vis === (conds[name] === 'visible')) pending.delete(name);
       }
       if (!pending.size || Date.now() > deadline) break;
       await this.page.waitForTimeout(100);
@@ -195,14 +198,10 @@ export class Session {
     for (const [name, cond] of Object.entries(conds)) {
       if (!this.targets[name]) continue;
       const s = state.get(name)!;
-      if (!pending.has(name)) lines.push({ status: 'pass', text: `${this.label(name)} is ${cond}` });
+      if (!pending.has(name)) lines.push({ status: 'pass', text: `${this.label(name)} ${condPhrase(cond)}` });
       else if (!s.identified)
         lines.push({ status: 'unverified', text: `Target could not be identified: ${this.label(name)} (${s.reason ?? 'left the page'})` });
-      else
-        lines.push({
-          status: 'fail',
-          text: `${this.label(name)} was still ${cond === 'visible' ? 'not visible' : 'visible'} after ${timeout / 1000}s`,
-        });
+      else lines.push({ status: 'fail', text: `${this.label(name)} ${whyNot(cond, s.el ?? null)} after ${timeout / 1000}s` });
     }
     return outcome(lines);
   }
@@ -308,7 +307,7 @@ export class Session {
     for (const s of res.specs) {
       const who = this.label(s.name);
       if (s.badFrames > 0) {
-        const what = s.cond === 'hidden' ? 'became visible' : 'stopped being visible';
+        const what = brokeHow(s.cond, s.seen);
         const dur = s.badMs > 0 ? ` for ~${s.badMs}ms` : '';
         lines.push({
           status: 'fail',
@@ -320,7 +319,8 @@ export class Session {
           text: `${who} was replaced in the page during "${label}" and could not be followed; give it a data-testid so it can be tracked`,
         });
       } else {
-        lines.push({ status: 'pass', text: `${who} stayed ${s.cond} throughout "${label}" (${res.samples} frames checked)` });
+        const kept = typeof s.cond === 'string' ? `stayed ${s.cond}` : condPhrase(s.cond, 'stays').replace('must keep', 'kept');
+        lines.push({ status: 'pass', text: `${who} ${kept} throughout "${label}" (${res.samples} frames checked)` });
       }
     }
     return outcome(lines);

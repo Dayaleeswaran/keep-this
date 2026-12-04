@@ -10,7 +10,7 @@
  * flash lasting a single frame is caught. Polling assertions would miss it.
  */
 export const PAGE_HELPERS = String.raw`(() => {
-  if (window.__keepThis && window.__keepThis.v === 1) return;
+  if (window.__keepThis && window.__keepThis.v === 2) return;
   const visible = (el) => {
     if (!el || !el.isConnected) return false;
     if (typeof el.checkVisibility === 'function') {
@@ -22,6 +22,26 @@ export const PAGE_HELPERS = String.raw`(() => {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return false;
     return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  };
+  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const state = (el) => ({
+    visible: visible(el),
+    value: el && typeof el.value === 'string' && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ? el.value : null,
+    text: norm(el && el.textContent),
+  });
+  // Mirrors holds() in src/conditions.ts.
+  const holds = (cond, els) => {
+    if (cond === 'visible') return els.some(visible);
+    if (cond === 'hidden') return !els.some(visible);
+    const st = els[0] ? state(els[0]) : null;
+    if (!st) return false;
+    if ('value' in cond) return st.value === cond.value;
+    return st.text === norm(cond.text);
+  };
+  const seenOf = (cond, els) => {
+    if (typeof cond === 'string' || !els[0]) return null;
+    const st = state(els[0]);
+    return 'value' in cond ? st.value : st.text;
   };
   const watches = new Map();
   const sampleOne = (w, now) => {
@@ -35,9 +55,9 @@ export const PAGE_HELPERS = String.raw`(() => {
       } else {
         els = [];
       }
-      const isVis = els.some(visible);
-      const ok = s.cond === 'visible' ? isVis : !isVis;
+      const ok = holds(s.cond, els);
       if (!ok) {
+        if (s.firstBad == null) s.seen = seenOf(s.cond, els);
         const dt = s.lastBad != null ? Math.min(now - s.lastBad, 50) : 0;
         s.badMs += dt;
         s.badFrames += 1;
@@ -51,12 +71,13 @@ export const PAGE_HELPERS = String.raw`(() => {
     w.samples += 1;
   };
   const api = {
-    v: 1,
+    v: 2,
     visible,
+    state,
     watch(id, specs, els) {
       const w = {
         start: performance.now(), samples: 0, stopped: false,
-        specs: specs.map((s, i) => ({ ...s, el: els[i] || null, badFrames: 0, badMs: 0, firstBad: null, firstBadScrollY: null, lastBadAt: null, lastBad: null, lost: false })),
+        specs: specs.map((s, i) => ({ ...s, el: els[i] || null, seen: null, badFrames: 0, badMs: 0, firstBad: null, firstBadScrollY: null, lastBadAt: null, lastBad: null, lost: false })),
       };
       const tick = () => { if (w.stopped) return; sampleOne(w, performance.now()); requestAnimationFrame(tick); };
       w.onScroll = () => sampleOne(w, performance.now());
@@ -75,7 +96,7 @@ export const PAGE_HELPERS = String.raw`(() => {
       return {
         samples: w.samples,
         durationMs: Math.round(performance.now() - w.start),
-        specs: w.specs.map((s) => ({ name: s.name, cond: s.cond, badFrames: s.badFrames, badMs: Math.round(s.badMs), firstBad: s.firstBad == null ? null : Math.round(s.firstBad), firstBadScrollY: s.firstBadScrollY, lastBadAt: s.lastBadAt == null ? null : Math.round(s.lastBadAt), lost: s.lost })),
+        specs: w.specs.map((s) => ({ name: s.name, cond: s.cond, badFrames: s.badFrames, badMs: Math.round(s.badMs), firstBad: s.firstBad == null ? null : Math.round(s.firstBad), firstBadScrollY: s.firstBadScrollY, lastBadAt: s.lastBadAt == null ? null : Math.round(s.lastBadAt), lost: s.lost, seen: s.seen })),
       };
     },
     /** Does this CSS selector match exactly this element (and nothing else)? */

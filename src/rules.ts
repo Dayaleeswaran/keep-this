@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import YAML from 'yaml';
+import { isCondition } from './conditions.js';
 import { describeRule, stepTargets } from './describe.js';
 import type { Rule, Step } from './types.js';
 
@@ -50,7 +51,8 @@ export function validateRule(raw: unknown, source: string): Rule {
     if ('press' in s && (typeof s.press !== 'string' || !s.press)) fail(`step ${i + 1}: "press" must be a key name such as Enter`);
     for (const n of stepTargets(s)) if (!r.targets![n]) fail(`step ${i + 1} refers to unknown target "${n}"`);
     for (const c of Object.values(('checkpoint' in s ? s.checkpoint : s.throughout) ?? {}))
-      if (c !== 'visible' && c !== 'hidden') fail(`step ${i + 1}: condition must be "visible" or "hidden", got "${c}"`);
+      if (!isCondition(c))
+        fail(`step ${i + 1}: condition must be visible, hidden, { value: "..." } or { text: "..." }; got ${JSON.stringify(c)}`);
   });
   return r as Rule;
 }

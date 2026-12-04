@@ -27,7 +27,12 @@ export interface Target {
   absentMeansHidden?: boolean;
 }
 
-export type Condition = 'visible' | 'hidden';
+/**
+ * - `visible` / `hidden`: on screen or not (see runtime/page-helpers.ts for the exact meaning)
+ * - `{ value: "lamp" }`: a form field's current value is exactly this
+ * - `{ text: "2 items" }`: the element's text is exactly this (whitespace collapsed)
+ */
+export type Condition = 'visible' | 'hidden' | { value: string } | { text: string };
 
 /** target name -> condition */
 export type Conditions = Record<string, Condition>;
