@@ -45,7 +45,7 @@ npx keep-this record http://localhost:3000
 
 A Chromium window opens with a small toolbar in the corner.
 
-1. **Record.** The page reloads with clean storage, so the replay starts from the same place. Use the site normally; clicks and scrolling are captured.
+1. **Record.** The page reloads with clean storage, so the replay starts from the same place. Use the site normally. Clicks, scrolling, typing, Enter/Escape/Tab and dropdown choices are captured.
 2. **Identify element.** Point at anything you'll want to talk about later, *while it's on screen*. ↑/↓ moves to the parent/child element.
 3. **Add checkpoint.** "This must be visible (or hidden) at this moment."
 4. **Pin a condition.** "This must *stay* hidden (or visible) during the last/next action." Checked on every frame.
@@ -89,6 +89,21 @@ steps:
   - scroll: { deltaY: -1500 }
     throughout: { gate: hidden }
 ```
+
+### Steps a rule can contain
+
+| Step | Example | What it does |
+|---|---|---|
+| `scroll` | `scroll: { deltaY: -1500 }` | Scroll with the mouse wheel, in small ticks like a person |
+| `click` | `click: unlock` | Click a target |
+| `fill` | `fill: name`, `value: Ada` | Replace the text in a field |
+| `press` | `press: Enter`, `in: name` | Press a key, in a target or wherever focus is |
+| `select` | `select: theme`, `value: dark` | Choose a dropdown option by its value |
+| `checkpoint` | `checkpoint: { greeting: visible }` | Wait (up to 5s) until conditions hold |
+
+Any action can carry `throughout: { target: hidden | visible }`, which is checked on every frame while it runs.
+
+**Passwords never land in the repo.** When you type into a password field, the rule stores `value: { env: KEEP_THIS_PASSWORD }` instead of the text. Set that variable locally and as a secret in CI. If it's missing, the check is UNVERIFIED.
 
 ## Three verdicts, not two
 
@@ -136,13 +151,13 @@ The generated tests also run with plain Playwright: `npx playwright test -c keep
 
 `keep-this init` also writes `keep-this/README.md`, a short note telling agents that the rules are requirements, how to run them, and what UNVERIFIED means. An agent that takes over a project can recover each design decision from a short rule file and verify its work with one command, without reading the conversation where the decision was made.
 
-## Status and limits (v0.1)
+## Status and limits
 
-- Chromium only, local sites, mouse-wheel/trackpad scrolling and clicks. Typing and keyboard actions are not recorded yet.
+- Chromium only. Recorded actions: clicks, wheel/trackpad scrolling, typing, Enter/Escape/Tab, dropdown choices. Other keys, drag-and-drop and file uploads are not recorded yet.
 - "Throughout" conditions cannot be followed across a full page navigation; that is reported as UNVERIFIED.
 - Replays use the viewport the rule was recorded at (1280×800 by default).
 
-Roadmap: typing and form actions, more conditions (text equals, element count, URL), a second demo (a search filter that survives opening an item and navigating back), and re-recording a rule in place.
+Roadmap: more conditions (text equals, element count, URL), a second demo (a search filter that survives opening an item and navigating back), and re-recording a rule in place.
 
 ## Develop
 
