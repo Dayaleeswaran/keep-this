@@ -520,8 +520,9 @@
 
   // ------------------------------------------------------------------ history
   // The CLI keeps the trail of pages visited and decides whether a history move was Back or Forward.
+  // Sent straight away, without first asking whether we're recording (the CLI ignores it
+  // when not): a page left again within milliseconds must still get its visit counted.
   const loaded = (navType) => {
-    if (!state.recording) return;
     flushTyping();
     flushScroll();
     // The Navigation API knows our real position in the tab's history, which settles Back vs Forward.
@@ -539,8 +540,7 @@
   addEventListener('popstate', () => loaded('back_forward'));
   addEventListener('pageshow', (e) => { if (e.persisted) loaded('back_forward'); });
 
-  refresh().then(() => {
-    const nav = performance.getEntriesByType('navigation')[0];
-    loaded(nav ? nav.type : 'navigate');
-  });
+  const nav = performance.getEntriesByType('navigation')[0];
+  loaded(nav ? nav.type : 'navigate');
+  refresh();
 })();
