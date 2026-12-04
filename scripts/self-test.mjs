@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 const exec = promisify(execCb);
 import { loadRule, loadRules, record, runRule, startDemoServer } from '../dist/index.js';
 
-const PORT = 4173;
+// Not 4173, so a demo you're running yourself (npm run demo) doesn't get in the way.
+const PORT = 4199;
 const baseURL = `http://localhost:${PORT}`;
 const repo = process.cwd();
 let failures = 0;
@@ -73,8 +74,10 @@ try {
       drive: async (page) => {
         const bar = page.locator('keep-this-toolbar');
         const btn = (name) => bar.getByRole('button', { name });
+        // Recording starts with a reload; wait for that new page, not the old one.
+        const reloaded = page.waitForEvent('load');
         await btn('● Record').click();
-        await page.waitForLoadState('load');
+        await reloaded;
         await btn('■ Stop').waitFor();
 
         // Identify the gate while it's on screen: hover a door, ↑ to the gate container.
@@ -197,8 +200,10 @@ try {
           await btn('Add').click();
           await btn('✓ Add checkpoint').waitFor();
         };
+        // Recording starts with a reload; wait for that new page, not the old one.
+        const reloaded = page.waitForEvent('load');
         await btn('● Record').click();
-        await page.waitForLoadState('load');
+        await reloaded;
         await btn('■ Stop').waitFor();
 
         await page.locator('#name').click();
@@ -268,8 +273,10 @@ try {
       drive: async (page) => {
         const bar = page.locator('keep-this-toolbar');
         const btn = (name) => bar.getByRole('button', { name });
+        // Recording starts with a reload; wait for that new page, not the old one.
+        const reloaded = page.waitForEvent('load');
         await btn('● Record').click();
-        await page.waitForLoadState('load');
+        await reloaded;
         await btn('■ Stop').waitFor();
 
         await page.locator('#q').click();
@@ -324,14 +331,14 @@ try {
   console.log('\nGenerated Playwright test');
   await exec('node dist/cli.js generate');
   try {
-    await exec('npx playwright test -c keep-this --reporter=line');
+    await exec('npx playwright test -c keep-this --reporter=line', { env: { ...process.env, KEEP_THIS_BASE_URL: baseURL } });
     ok(true, 'generated spec passes on the working intro');
   } catch (e) {
     ok(false, 'generated spec passes on the working intro', String(e.stdout).slice(-800));
   }
   await setBroken(true);
   try {
-    await exec('npx playwright test -c keep-this --reporter=line');
+    await exec('npx playwright test -c keep-this --reporter=line', { env: { ...process.env, KEEP_THIS_BASE_URL: baseURL } });
     ok(false, 'generated spec fails on the broken intro');
   } catch (e) {
     ok(/became visible/.test(String(e.stdout)), 'generated spec fails on the broken intro with the flash message', String(e.stdout).slice(-800));
