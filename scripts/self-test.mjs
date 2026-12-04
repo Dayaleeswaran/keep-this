@@ -1,0 +1,161 @@
+// End-to-end self-test: the demo, the runner's three verdicts, the recorder, and generated tests.
+// Run with: npm test
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { exec as execCb } from 'node:child_process';
+import { promisify } from 'node:util';
+const exec = promisify(execCb);
+import { loadRule, loadRules, record, runRule, startDemoServer } from '../dist/index.js';
+
+const PORT = 4173;
+const baseURL = `http://localhost:${PORT}`;
+const repo = process.cwd();
+let failures = 0;
+const ok = (cond, msg, extra = '') => {
+  console.log(`${cond ? '  ✓' : '  ✗'} ${msg}${!cond && extra ? `\n      ${extra}` : ''}`);
+  if (!cond) failures++;
+};
+const setBroken = (broken) =>
+  fetch(`${baseURL}/__demo/state`, { method: 'POST', body: JSON.stringify({ broken }) });
+const firstProblem = (r) => r.steps.flatMap((s) => s.lines).find((l) => l.status !== 'pass')?.text ?? r.error ?? '';
+
+const server = await startDemoServer(PORT);
+const resultsDir = await mkdtemp(join(tmpdir(), 'keep-this-results-'));
+const opts = { baseURL, resultsDir };
+
+try {
+  const rule = await loadRule('keep-this/rules/entrance-plays-once.yaml');
+
+  console.log('\nRunner verdicts');
+  let r = await runRule(rule, opts);
+  ok(r.status === 'pass', 'working intro passes', firstProblem(r));
+
+  await setBroken(true);
+  r = await runRule(rule, opts);
+  ok(r.status === 'fail', 'broken intro (450ms flash) fails', r.status);
+  ok(/became visible/.test(firstProblem(r)), 'failure names the flash', firstProblem(r));
+  ok(r.steps.at(-1)?.index === 2, 'failure is pinned to step 3');
+  ok(!!r.tracePath, 'trace saved on failure');
+  await setBroken(false);
+
+  r = await runRule({ ...rule, url: '/?broken=1&flash=frame' }, opts);
+  ok(r.status === 'fail', 'a single-frame flash is caught', firstProblem(r));
+
+  r = await runRule({ ...rule, url: '/?broken=1&flash=60' }, opts);
+  ok(r.status === 'fail', 'a 60ms flash is caught', firstProblem(r));
+
+  const renamed = structuredClone(rule);
+  renamed.targets.gate.locators = [{ by: 'testid', value: 'entrance-gate-v2' }, { by: 'role', role: 'region', name: 'Gone' }];
+  r = await runRule(renamed, opts);
+  ok(r.status === 'unverified', 'a target that cannot be found is UNVERIFIED, not pass', r.status);
+  ok(/could not be identified/.test(firstProblem(r)), 'message says "could not be identified"', firstProblem(r));
+
+  const ambiguous = structuredClone(rule);
+  ambiguous.targets.heading.locators = [{ by: 'css', value: 'h2' }];
+  r = await runRule(ambiguous, opts);
+  ok(r.status === 'unverified', 'an ambiguous target is UNVERIFIED', r.status);
+
+  const absent = structuredClone(renamed);
+  absent.targets.gate.absentMeansHidden = true;
+  absent.targets.gate.locators = [{ by: 'css', value: '#no-such-gate' }];
+  r = await runRule(absent, opts);
+  ok(r.status === 'pass', 'absentMeansHidden lets a missing element count as hidden', firstProblem(r));
+
+  console.log('\nRecorder (driven headlessly, like a person would)');
+  const work = await mkdtemp(join(tmpdir(), 'keep-this-rec-'));
+  process.chdir(work);
+  try {
+    await record(`${baseURL}/`, {
+      baseURL,
+      config: {},
+      headless: true,
+      drive: async (page) => {
+        const bar = page.locator('keep-this-toolbar');
+        const btn = (name) => bar.getByRole('button', { name });
+        await btn('● Record').click();
+        await page.waitForLoadState('load');
+        await btn('■ Stop').waitFor();
+
+        // Identify the gate while it's on screen: hover a door, ↑ to the gate container.
+        await btn('Identify element').click();
+        await page.mouse.move(300, 400);
+        await page.keyboard.press('ArrowUp');
+        await page.mouse.click(300, 400);
+        await bar.locator('input[name=description]').fill('Entrance gate');
+        await btn('Add').click();
+        await bar.getByText('Identified:').waitFor();
+
+        // Scroll through the gate.
+        await page.mouse.move(640, 400);
+        for (let i = 0; i < 15; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(16); }
+        await page.waitForTimeout(900);
+
+        // Checkpoint: pick the homepage heading.
+        await btn('✓ Add checkpoint').click();
+        await bar.locator('select[name=target]').selectOption('__pick');
+        const h = await page.locator('main h1').boundingBox();
+        await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+        await page.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
+        await bar.locator('input[name=description]').fill('Homepage heading');
+        await btn('Add').click();
+        await btn('Add').click(); // the checkpoint form
+
+        // Scroll back up, then pin "gate stays hidden" on that scroll.
+        await page.mouse.move(640, 400);
+        for (let i = 0; i < 15; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(16); }
+        await page.waitForTimeout(900);
+        await btn('⌖ Pin a condition').click();
+        await bar.locator('select[name=target]').selectOption({ label: 'Entrance gate' });
+        await btn('Pin').click();
+
+        await btn('Save rule…').click();
+        await bar.locator('input[name=name]').fill('The entrance plays once per visit');
+        await btn(/Verify & save/).click();
+        await bar.getByText(/Replay passed|Not saved/).waitFor({ timeout: 60_000 });
+        const msg = await bar.locator('.result').textContent();
+        ok(/Replay passed/.test(msg), 'recording replays and saves', msg);
+      },
+    });
+    const saved = await loadRules();
+    ok(saved.length === 1, 'one rule file written');
+    const rec = saved[0]?.rule;
+    if (rec) {
+      console.log(rec.steps.map((s) => `      ${JSON.stringify(s)}`).join('\n'));
+      ok(rec.steps.some((s) => s.throughout && Object.values(s.throughout).includes('hidden')), 'pinned condition is in the rule');
+      ok(rec.targets[Object.keys(rec.targets).find((k) => rec.targets[k].description === 'Entrance gate')]?.locators[0]?.by === 'testid',
+        'gate is identified by its test id first');
+      r = await runRule(rec, opts);
+      ok(r.status === 'pass', 'recorded rule passes on the working intro', firstProblem(r));
+      await setBroken(true);
+      r = await runRule(rec, opts);
+      ok(r.status === 'fail', 'recorded rule fails on the broken intro', r.status);
+      await setBroken(false);
+    }
+  } finally {
+    process.chdir(repo);
+    await rm(work, { recursive: true, force: true });
+  }
+
+  console.log('\nGenerated Playwright test');
+  await exec('node dist/cli.js generate');
+  try {
+    await exec('npx playwright test -c keep-this --reporter=line');
+    ok(true, 'generated spec passes on the working intro');
+  } catch (e) {
+    ok(false, 'generated spec passes on the working intro', String(e.stdout).slice(-800));
+  }
+  await setBroken(true);
+  try {
+    await exec('npx playwright test -c keep-this --reporter=line');
+    ok(false, 'generated spec fails on the broken intro');
+  } catch (e) {
+    ok(/became visible/.test(String(e.stdout)), 'generated spec fails on the broken intro with the flash message', String(e.stdout).slice(-800));
+  }
+} finally {
+  server.close();
+  await rm(resultsDir, { recursive: true, force: true });
+}
+
+console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+process.exit(failures ? 1 : 0);

@@ -1,0 +1,42 @@
+# The entrance plays once per visit
+#
+# Start at /.
+# 1. Scroll down 1500px.
+# 2. Checkpoint: "Homepage heading" is visible.
+# 3. Scroll up 1500px; "Entrance gate" must stay hidden throughout.
+#
+# Check it:  npx keep-this check entrance-plays-once
+# Edit the steps below, then run `npx keep-this generate` to refresh the Playwright test.
+keepThis: 1
+id: entrance-plays-once
+name: The entrance plays once per visit
+url: /
+viewport:
+  width: 1280
+  height: 800
+targets:
+  gate:
+    description: Entrance gate
+    locators:
+      - by: testid
+        value: entrance-gate
+      - by: role
+        role: region
+        name: Entrance
+  heading:
+    description: Homepage heading
+    locators:
+      - by: role
+        role: heading
+        name: Welcome in
+      - by: css
+        value: main h1
+steps:
+  - scroll:
+      deltaY: 1500
+  - checkpoint:
+      heading: visible
+  - scroll:
+      deltaY: -1500
+    throughout:
+      gate: hidden

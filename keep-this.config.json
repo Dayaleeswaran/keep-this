@@ -1,0 +1,6 @@
+{
+  "baseURL": "http://localhost:4173",
+  "webServer": {
+    "command": "node dist/cli.js demo --port 4173"
+  }
+}
