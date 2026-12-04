@@ -55,8 +55,14 @@
     if (el.labels && el.labels.length) return clean(el.labels[0].textContent);
     if (role && NAME_FROM_CONTENT.has(role)) return clean(el.textContent);
     if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return clean(el.value);
-    return clean(el.getAttribute('title'));
+    return clean(el.getAttribute('title') || el.getAttribute('placeholder'));
   }
+
+  const TEXT_TYPES = ['text', 'search', 'email', 'url', 'tel', 'password', 'number'];
+  const isTextField = (el) =>
+    !!el && el.nodeType === 1 &&
+    (el.tagName === 'TEXTAREA' || el.isContentEditable ||
+      (el.tagName === 'INPUT' && TEXT_TYPES.includes((el.getAttribute('type') || 'text').toLowerCase())));
 
   function cssPath(el) {
     const parts = [];
@@ -91,7 +97,11 @@
     const role = el.getAttribute('role') || implicitRole(el);
     const name = role ? accName(el, role) : '';
     if (role && name && name.length <= 80) candidates.push({ by: 'role', role, name });
-    const text = clean(el.textContent);
+    const labelText = el.labels && el.labels.length ? clean(el.labels[0].textContent) : '';
+    if (labelText && labelText.length <= 80) candidates.push({ by: 'label', value: labelText });
+    const ph = el.getAttribute('placeholder');
+    if (ph) candidates.push({ by: 'placeholder', value: ph });
+    const text = isTextField(el) || el.tagName === 'SELECT' ? '' : clean(el.textContent);
     if (text && text.length <= 60 && !(role && name === text)) candidates.push({ by: 'text', value: text });
     if (el.id && !GENERATED_ID.test(el.id)) candidates.push({ by: 'css', value: `#${CSS.escape(el.id)}` });
     const path = cssPath(el);
@@ -323,7 +333,53 @@
     }
     return false;
   }
+  // Typing is recorded as one "fill" per field, sent when you pause, leave the
+  // field, or do anything else. Passwords are sent to the CLI but never written
+  // to the rule; the rule reads them from an environment variable instead.
+  let typing = null;
+  function flushTyping() {
+    if (!typing) return Promise.resolve();
+    const t = typing;
+    typing = null;
+    clearTimeout(t.timer);
+    if (!state.recording) return Promise.resolve();
+    const el = t.el;
+    const value = el.isContentEditable ? el.textContent : el.value;
+    const secret = el.tagName === 'INPUT' && el.type === 'password';
+    return send('fill', { pick: describe(el), value, secret }).then(refresh);
+  }
+  addEventListener('input', (e) => {
+    if (!state.recording || picking || isOwn(e) || !e.isTrusted) return;
+    const el = e.composedPath()[0];
+    if (!isTextField(el)) return;
+    if (typing && typing.el !== el) flushTyping();
+    if (!typing) typing = { el, timer: null };
+    clearTimeout(typing.timer);
+    typing.timer = setTimeout(flushTyping, 1200);
+  }, true);
+  addEventListener('focusout', (e) => { if (typing && e.composedPath()[0] === typing.el) flushTyping(); }, true);
+  addEventListener('change', (e) => {
+    // Not limited to trusted events: some browsers/automation report a choice from
+    // the native dropdown as untrusted, and the value is what matters here.
+    if (!state.recording || picking || isOwn(e)) return;
+    const el = e.composedPath()[0];
+    if (el.tagName !== 'SELECT' || el.multiple) return;
+    flushTyping();
+    send('select', { pick: describe(el), value: el.value }).then(refresh);
+  }, true);
+  const KEYS = ['Enter', 'Escape', 'Tab'];
+  addEventListener('keydown', (e) => {
+    if (!state.recording || picking || isOwn(e) || !e.isTrusted || !KEYS.includes(e.key)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    flushTyping();
+    flushScroll();
+    const el = e.composedPath()[0];
+    const inEl = el && el !== document.body && el !== document.documentElement ? el : null;
+    send('press', { key: e.shiftKey && e.key === 'Tab' ? 'Shift+Tab' : e.key, pick: inEl ? describe(inEl) : null }).then(refresh);
+  }, true);
+
   function noteScroll() {
+    flushTyping();
     if (!acc) acc = { dx: 0, dy: 0, wheel: false, startX: restX, startY: restY, at: null };
     clearTimeout(timer);
     timer = setTimeout(flushScroll, 450);
@@ -359,12 +415,16 @@
 
   addEventListener('click', async (e) => {
     if (!state.recording || picking || isOwn(e) || !e.isTrusted) return;
+    const raw = e.composedPath()[0];
+    // Focusing a text field or opening a dropdown isn't a step; typing and choosing are.
+    if (isTextField(raw) || raw.tagName === 'SELECT' || raw.tagName === 'OPTION') return;
+    flushTyping();
     await flushScroll();
     const el = e.target.closest('a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],input,select,textarea,label,summary') || e.target;
     const d = describe(el);
     refresh(await send('click', { pick: d }));
   }, true);
-  addEventListener('pagehide', () => { flushScroll(); });
+  addEventListener('pagehide', () => { flushTyping(); flushScroll(); });
 
   // ------------------------------------------------------------------ controls
   body.addEventListener('click', async (e) => {
@@ -376,6 +436,7 @@
       await send('start');
       return; // the CLI reloads the page
     }
+    flushTyping();
     await flushScroll();
     if (a === 'stop') refresh(await send('stop'));
     else if (a === 'undo') refresh(await send('undo'));
