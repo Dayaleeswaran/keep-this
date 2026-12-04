@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import YAML from 'yaml';
-import { describeRule } from './describe.js';
+import { describeRule, stepTargets } from './describe.js';
 import type { Rule, Step } from './types.js';
 
 export const RULES_DIR = 'keep-this/rules';
@@ -37,15 +37,18 @@ export function validateRule(raw: unknown, source: string): Rule {
   for (const [name, t] of Object.entries(r.targets!)) {
     if (!t || !Array.isArray(t.locators) || !t.locators.length) fail(`target "${name}" needs at least one locator`);
   }
-  const refs = (s: Step): string[] => {
-    if ('checkpoint' in s) return Object.keys(s.checkpoint ?? {});
-    const names = Object.keys(s.throughout ?? {});
-    if ('click' in s) names.push(s.click);
-    return names;
-  };
-  r.steps!.forEach((s, i) => {
-    if (!('scroll' in s) && !('click' in s) && !('checkpoint' in s)) fail(`step ${i + 1} must be scroll, click or checkpoint`);
-    for (const n of refs(s)) if (!r.targets![n]) fail(`step ${i + 1} refers to unknown target "${n}"`);
+  const KINDS = ['scroll', 'click', 'fill', 'press', 'select', 'checkpoint'];
+  r.steps!.forEach((s: Step, i) => {
+    const kinds = KINDS.filter((k) => k in s);
+    if (kinds.length !== 1) fail(`step ${i + 1} must have exactly one of: ${KINDS.join(', ')}`);
+    if ('fill' in s) {
+      const v = s.value as unknown;
+      const ok = typeof v === 'string' || (!!v && typeof v === 'object' && typeof (v as { env?: unknown }).env === 'string');
+      if (!ok) fail(`step ${i + 1}: "value" must be text or { env: NAME }`);
+    }
+    if ('select' in s && typeof s.value !== 'string') fail(`step ${i + 1}: "value" must be the option value`);
+    if ('press' in s && (typeof s.press !== 'string' || !s.press)) fail(`step ${i + 1}: "press" must be a key name such as Enter`);
+    for (const n of stepTargets(s)) if (!r.targets![n]) fail(`step ${i + 1} refers to unknown target "${n}"`);
     for (const c of Object.values(('checkpoint' in s ? s.checkpoint : s.throughout) ?? {}))
       if (c !== 'visible' && c !== 'hidden') fail(`step ${i + 1}: condition must be "visible" or "hidden", got "${c}"`);
   });

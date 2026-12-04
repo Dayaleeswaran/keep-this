@@ -1,6 +1,6 @@
 // End-to-end self-test: the demo, the runner's three verdicts, the recorder, and generated tests.
 // Run with: npm test
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exec as execCb } from 'node:child_process';
@@ -99,7 +99,9 @@ try {
         await page.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
         await bar.locator('input[name=description]').fill('Homepage heading');
         await btn('Add').click();
+        await bar.locator('form[data-f=checkpoint]').waitFor();
         await btn('Add').click(); // the checkpoint form
+        await btn('✓ Add checkpoint').waitFor();
 
         // Scroll back up, then pin "gate stays hidden" on that scroll.
         await page.mouse.move(640, 400);
@@ -135,6 +137,108 @@ try {
   } finally {
     process.chdir(repo);
     await rm(work, { recursive: true, force: true });
+  }
+
+  console.log('\nTyping, keys and dropdowns');
+  const form = {
+    keepThis: 1,
+    id: 'form-flow',
+    name: 'Form flow',
+    url: '/fixtures/form.html',
+    targets: {
+      name: { description: 'Name', locators: [{ by: 'label', value: 'Name' }] },
+      greeting: { description: 'Greeting', locators: [{ by: 'testid', value: 'greeting' }] },
+      theme: { description: 'Theme', locators: [{ by: 'label', value: 'Theme' }] },
+      badge: { description: 'Dark badge', locators: [{ by: 'testid', value: 'dark-badge' }] },
+      pw: { description: 'Password', locators: [{ by: 'label', value: 'Password' }] },
+      unlock: { description: 'Unlock', locators: [{ by: 'role', role: 'button', name: 'Unlock' }] },
+      unlocked: { description: 'Unlocked note', locators: [{ by: 'testid', value: 'unlocked' }] },
+    },
+    steps: [
+      { fill: 'name', value: 'Ada' },
+      { press: 'Enter', in: 'name' },
+      { checkpoint: { greeting: 'visible' } },
+      { select: 'theme', value: 'dark' },
+      { checkpoint: { badge: 'visible' } },
+      { fill: 'pw', value: { env: 'KT_SELFTEST_PW' } },
+      { click: 'unlock' },
+      { checkpoint: { unlocked: 'visible' } },
+    ],
+  };
+  process.env.KT_SELFTEST_PW = 'hunter2';
+  r = await runRule(form, opts);
+  ok(r.status === 'pass', 'fill, press Enter, select and an env password all replay', firstProblem(r));
+  r = await runRule({ ...form, url: '/fixtures/form.html?broken=1' }, opts);
+  ok(r.status === 'fail' && r.steps.at(-1)?.index === 2, 'broken Enter handler fails at the greeting checkpoint', firstProblem(r));
+  delete process.env.KT_SELFTEST_PW;
+  r = await runRule(form, opts);
+  ok(r.status === 'unverified' && /KT_SELFTEST_PW/.test(firstProblem(r)), 'a missing password variable is UNVERIFIED', firstProblem(r));
+
+  console.log('\nRecorder: typing, keys and dropdowns');
+  const work2 = await mkdtemp(join(tmpdir(), 'keep-this-rec-'));
+  process.chdir(work2);
+  try {
+    await record(`${baseURL}/fixtures/form.html`, {
+      baseURL,
+      config: {},
+      headless: true,
+      drive: async (page) => {
+        const bar = page.locator('keep-this-toolbar');
+        const btn = (name) => bar.getByRole('button', { name });
+        const checkpointOn = async (sel, description) => {
+          await btn('✓ Add checkpoint').click();
+          await bar.locator('select[name=target]').selectOption('__pick');
+          const b = await page.locator(sel).boundingBox();
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+          await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+          await bar.locator('input[name=description]').fill(description);
+          await btn('Add').click();
+          await bar.locator('form[data-f=checkpoint]').waitFor();
+          await btn('Add').click();
+          await btn('✓ Add checkpoint').waitFor();
+        };
+        await btn('● Record').click();
+        await page.waitForLoadState('load');
+        await btn('■ Stop').waitFor();
+
+        await page.locator('#name').click();
+        await page.keyboard.type('Ada');
+        await page.keyboard.press('Enter');
+        await page.locator('[data-testid=greeting]').waitFor();
+        await checkpointOn('[data-testid=greeting]', 'Greeting');
+
+        await page.locator('#theme').selectOption('dark');
+        await page.locator('#pw').click();
+        await page.keyboard.type('hunter2');
+        await page.locator('#unlock').click();
+        await checkpointOn('[data-testid=unlocked]', 'Unlocked note');
+
+        await btn('Save rule…').click();
+        await bar.locator('input[name=name]').fill('Greeting and unlock');
+        await btn(/Verify & save/).click();
+        await bar.getByText(/Replay passed|Not saved/).waitFor({ timeout: 60_000 });
+        const msg = await bar.locator('.result').textContent();
+        ok(/Replay passed/.test(msg), 'recorded form flow replays and saves', msg);
+      },
+    });
+    const saved = await loadRules();
+    const rec = saved[0]?.rule;
+    const kinds = rec ? rec.steps.map((s) => Object.keys(s).find((k) => k !== 'throughout' && k !== 'value' && k !== 'in')) : [];
+    console.log(`      steps: ${kinds.join(', ')}`);
+    ok(JSON.stringify(kinds) === JSON.stringify(['fill', 'press', 'checkpoint', 'select', 'fill', 'click', 'checkpoint']),
+      'steps recorded in order: fill, press, checkpoint, select, fill, click, checkpoint', kinds.join(', '));
+    const yaml = saved[0] ? await readFile(saved[0].file, 'utf8') : '';
+    ok(!yaml.includes('hunter2') && /env: KEEP_THIS_/.test(yaml), 'password is not written to the rule; an env variable is', yaml.slice(0, 300));
+    const pwEnv = rec?.steps.find((s) => s.fill && typeof s.value === 'object')?.value.env;
+    if (rec && pwEnv) {
+      process.env[pwEnv] = 'hunter2';
+      r = await runRule(rec, opts);
+      ok(r.status === 'pass', 'recorded form rule passes with the password variable set', firstProblem(r));
+      delete process.env[pwEnv];
+    }
+  } finally {
+    process.chdir(repo);
+    await rm(work2, { recursive: true, force: true });
   }
 
   console.log('\nGenerated Playwright test');

@@ -1,8 +1,24 @@
-import type { Conditions, Rule, Step, Target } from './types.js';
+import type { Conditions, Rule, Step, Target, TextValue } from './types.js';
 
 export function targetLabel(targets: Record<string, Target>, name: string): string {
   const t = targets[name];
   return `"${t?.description ?? name}"`;
+}
+
+export function textLabel(v: TextValue): string {
+  if (typeof v === 'object') return `$${v.env}`;
+  return JSON.stringify(v.length > 40 ? v.slice(0, 37) + '...' : v);
+}
+
+/** Target names a step refers to. */
+export function stepTargets(step: Step): string[] {
+  if ('checkpoint' in step) return Object.keys(step.checkpoint ?? {});
+  const names = Object.keys(step.throughout ?? {});
+  if ('click' in step) names.push(step.click);
+  if ('fill' in step) names.push(step.fill);
+  if ('select' in step) names.push(step.select);
+  if ('press' in step && step.in) names.push(step.in);
+  return names;
 }
 
 export function actionLabel(step: Step, targets: Record<string, Target>): string {
@@ -14,6 +30,9 @@ export function actionLabel(step: Step, targets: Record<string, Target>): string
     return `Scroll ${parts.join(' and ') || '0px'}`;
   }
   if ('click' in step) return `Click ${targetLabel(targets, step.click)}`;
+  if ('fill' in step) return `Type ${textLabel(step.value)} into ${targetLabel(targets, step.fill)}`;
+  if ('press' in step) return `Press ${step.press}${step.in ? ` in ${targetLabel(targets, step.in)}` : ''}`;
+  if ('select' in step) return `Choose ${JSON.stringify(step.value)} in ${targetLabel(targets, step.select)}`;
   return 'Checkpoint';
 }
 

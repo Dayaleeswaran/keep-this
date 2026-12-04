@@ -14,6 +14,12 @@ function stepCall(step: Step): string {
   }
   const opts = step.throughout && Object.keys(step.throughout).length ? `, { throughout: ${js(step.throughout)} }` : '';
   if ('scroll' in step) return `kt.scroll(${js(step.scroll)}${opts})`;
+  if ('fill' in step) return `kt.fill(${js(step.fill)}, ${js(step.value)}${opts})`;
+  if ('select' in step) return `kt.select(${js(step.select)}, ${js(step.value)}${opts})`;
+  if ('press' in step) {
+    const o = { ...(step.in ? { in: step.in } : {}), ...(step.throughout && Object.keys(step.throughout).length ? { throughout: step.throughout } : {}) };
+    return `kt.press(${js(step.press)}${Object.keys(o).length ? `, ${js(o)}` : ''})`;
+  }
   return `kt.click(${js(step.click)}${opts})`;
 }
 

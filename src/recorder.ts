@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright';
 import { DEFAULT_VIEWPORT } from './config.js';
-import { describeStep } from './describe.js';
+import { describeStep, stepTargets } from './describe.js';
 import { writePlaywrightConfig, writeSpec } from './generate.js';
 import { formatResult } from './report.js';
 import { RULES_DIR, saveRule, slugify } from './rules.js';
 import { runRule } from './runner.js';
 import { describeLocator, toLocator } from './runtime/targets.js';
-import type { Condition, Config, LocatorSpec, Rule, ScrollAction, Step, Target } from './types.js';
+import type { Condition, Config, LocatorSpec, Rule, ScrollAction, Step, Target, TextValue } from './types.js';
 
 const TOOLBAR = fileURLToPath(new URL('../assets/toolbar.js', import.meta.url));
 
@@ -26,6 +26,9 @@ type Msg =
   | { type: 'undo' }
   | { type: 'scroll'; scroll: ScrollAction }
   | { type: 'click'; pick: Pick }
+  | { type: 'fill'; pick: Pick; value: string; secret?: boolean }
+  | { type: 'select'; pick: Pick; value: string }
+  | { type: 'press'; key: string; pick: Pick | null }
   | { type: 'target'; pick: Pick }
   | { type: 'checkpoint'; target: string; cond: Condition }
   | { type: 'pin'; target: string; cond: Condition; when: 'last' | 'next' }
@@ -56,6 +59,8 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
   let targets: Record<string, Target> = {};
   let pending: Record<string, Condition> = {};
   let saving = false;
+  /** Password values typed while recording: kept in memory for the save-time replay, never written to disk. */
+  const secrets = new Map<string, string>();
 
   const toRuleUrl = (href: string): string => {
     const u = new URL(href);
@@ -153,6 +158,33 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
       case 'click':
         if (recording) pushAction({ click: await addTarget(page, msg.pick) });
         return view();
+      case 'fill': {
+        if (!recording) return view();
+        const key = await addTarget(page, msg.pick);
+        let value: TextValue = msg.value;
+        if (msg.secret) {
+          const named = msg.pick.candidates.find((c) => c.by === 'label' || (c.by === 'role' && c.name));
+          const base = named ? (named.by === 'label' ? named.value : named.by === 'role' ? named.name! : key) : key;
+          const env = `KEEP_THIS_${base.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+          secrets.set(env, msg.value);
+          value = { env };
+          console.log(`  password field: the rule will read it from $${env} (not saved to disk)`);
+        }
+        const last = steps[steps.length - 1];
+        // Coming back to the same field without doing anything else just updates the text.
+        if (last && 'fill' in last && last.fill === key && !last.throughout && !Object.keys(pending).length) last.value = value;
+        else pushAction({ fill: key, value });
+        return view();
+      }
+      case 'select':
+        if (recording) pushAction({ select: await addTarget(page, msg.pick), value: msg.value });
+        return view();
+      case 'press': {
+        if (!recording) return view();
+        const inKey = msg.pick ? await addTarget(page, msg.pick) : undefined;
+        pushAction(inKey ? { press: msg.key, in: inKey } : { press: msg.key });
+        return view();
+      }
       case 'target': {
         const key = await addTarget(page, msg.pick);
         if (msg.pick.description) targets[key]!.description = msg.pick.description;
@@ -184,14 +216,7 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
         if (existsSync(join(RULES_DIR, `${id}.yaml`)) && !msg.overwrite)
           return { ok: false, message: `A rule "${id}" already exists.` };
         // Only keep targets the steps actually use.
-        const used = new Set<string>();
-        for (const s of steps) {
-          if ('checkpoint' in s) Object.keys(s.checkpoint).forEach((k) => used.add(k));
-          else {
-            Object.keys(s.throughout ?? {}).forEach((k) => used.add(k));
-            if ('click' in s) used.add(s.click);
-          }
-        }
+        const used = new Set(steps.flatMap(stepTargets));
         const rule: Rule = {
           keepThis: 1,
           id,
@@ -203,6 +228,14 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
         };
         saving = true;
         console.log(`  replaying "${rule.name}" in a fresh browser…`);
+        const envNeeded = rule.steps.flatMap((s) => ('fill' in s && typeof s.value === 'object' ? [s.value.env] : []));
+        const envSet: string[] = [];
+        for (const env of envNeeded) {
+          if (process.env[env] === undefined && secrets.has(env)) {
+            process.env[env] = secrets.get(env);
+            envSet.push(env);
+          }
+        }
         try {
           const result = await runRule(rule, { baseURL: opts.baseURL });
           console.log(formatResult(result));
@@ -223,24 +256,33 @@ export async function record(url: string, opts: RecordOptions): Promise<void> {
           pending = {};
           const files = [ruleFile, specFile].map((f) => f.replace(/\\/g, '/'));
           console.log(`✓ Saved ${files.join(' and ')}`);
+          const envNote = envNeeded.length
+            ? `\n\nThis rule types a password from ${envNeeded.map((e) => `$${e}`).join(', ')}. Set it before running checks (and as a secret in CI).`
+            : '';
           return {
             ok: true,
-            message: `Replay passed. Saved:\n${files.join('\n')}\n\nCheck it any time:\nnpx keep-this check ${id}`,
+            message: `Replay passed. Saved:\n${files.join('\n')}\n\nCheck it any time:\nnpx keep-this check ${id}${envNote}`,
             state: view(),
           };
         } finally {
           saving = false;
+          for (const env of envSet) delete process.env[env];
         }
       }
     }
   }
 
-  await context.exposeBinding('__keepThisRecorder', ({ page }, msg: Msg) =>
-    handle(page, msg).catch((e) => {
+  // Handle messages strictly in arrival order: a slow "fill" (which verifies
+  // locators) must not let a later "press Enter" overtake it.
+  let queue: Promise<unknown> = Promise.resolve();
+  await context.exposeBinding('__keepThisRecorder', ({ page }, msg: Msg) => {
+    const run = queue.then(() => handle(page, msg));
+    queue = run.catch(() => {});
+    return run.catch((e) => {
       console.error(`keep-this recorder: ${(e as Error).message}`);
       return { ok: false, message: (e as Error).message };
-    }),
-  );
+    });
+  });
   await context.addInitScript({ path: TOOLBAR });
 
   const page = await context.newPage();
